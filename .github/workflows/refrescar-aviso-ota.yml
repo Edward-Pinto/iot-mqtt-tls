@@ -79,12 +79,15 @@ jobs:
           pip install 'paho-mqtt==2.2.0'
           python3 scripts/avisar_ota.py
         env:
-          DEVICE_TOPIC: flota/esp32-s3/ota
+          # Debe ser identico a OTA_TOPIC de libota.h: el ESP32 escucha su
+          # propio canal "in" (univ/<edificio>/<piso>/<lab>/<usuario>/in).
+          DEVICE_TOPIC: univ/edificio1/piso1/lab1/sensor_01/in
           MQTT_SERVER: ${{ secrets.MQTT_SERVER }}
           MQTT_PORT: ${{ secrets.MQTT_PORT }}
-          # El aviso no se publica con la identidad del dispositivo. La lista de
-          # accesos del broker solo deja escribir en flota/+/ota al perfil de
-          # servicio; con las credenciales del sensor el broker cierra la
-          # conexion sin contestar y el paso se queda esperando.
+          # El aviso no se publica con la identidad del dispositivo. En este
+          # broker, el unico usuario que puede escribir en univ/edificio1/+/+/+/in
+          # es el del backend (backend_univ); sensor_01 solo puede publicar en
+          # su canal "out". Con credenciales sin permiso, o vacias, el broker
+          # cierra la conexion sin contestar y el paso se queda esperando.
           MQTT_USER: ${{ secrets.OTA_MQTT_USER }}
           MQTT_PASSWORD: ${{ secrets.OTA_MQTT_PASSWORD }}
