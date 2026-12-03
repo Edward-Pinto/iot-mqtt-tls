@@ -2,7 +2,7 @@
 
 Este proyecto usa un archivo `.env` local y GitHub Secrets para manejar credenciales de forma segura. El código no contiene secretos reales.
 
-# cambio minimo
+# cambio minimo 2
 
 ### Variables soportadas
 - `COUNTRY`, `STATE`, `CITY`: etiquetas para formar tópicos MQTT.
