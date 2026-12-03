@@ -9,7 +9,7 @@
  * Esta es la base de la pirámide de testing en IoT industrial.
  *
  * Funciones probadas (extraídas de libiot.cpp / libstorage.cpp):
- *   - buildSensorPayload()   → formato JSON del mensaje MQTT
+ *   - buildSensorPayload()   → formato JSON con TCS34725 y MQ-135
  *   - isAlertMessage()       → detección de alertas en el payload
  *   - isOTAMessage()         → comparación de topics MQTT
  *   - isValidSSID()          → validación IEEE 802.11
@@ -34,15 +34,54 @@
 // ═══════════════════════════════════════════════════════════════════════
 
 /**
+ * Réplica de SensorData (libiot.h) para que estos tests no dependan de Arduino.
+ */
+typedef struct {
+    float r, g, b;
+    float h, s, v;
+    unsigned c;
+    float mqMv, mqRs, mqRatio;
+    bool tcsOk, mqReady, valid;
+} SensorReading;
+
+/**
  * Construye el payload JSON que se publica al broker MQTT.
  * Extraída de sendSensorData() en libiot.cpp.
  *
- * Formato de salida: {"temperatura": 25.5, "humedad": 60.3}
+ * Formato de salida:
+ * {"tcs":{"r":0.1829,"g":0.2122,"b":0.2137,"h":48.2,"s":0.145,"v":0.214,
+ *         "c":12345,"ok":true},"mq135":{"mv":466,"rs":60.84,"ratio":2.932,
+ *         "ok":true},"valido":true}
  */
-static void buildSensorPayload(float temp, float hum, char* buf, size_t len) {
+static void buildSensorPayload(const SensorReading& d, char* buf, size_t len) {
     snprintf(buf, len,
-             "{\"temperatura\": %.1f, \"humedad\": %.1f}",
-             temp, hum);
+             "{\"tcs\":{\"r\":%.4f,\"g\":%.4f,\"b\":%.4f,\"h\":%.1f,"
+             "\"s\":%.3f,\"v\":%.3f,\"c\":%u,\"ok\":%s},"
+             "\"mq135\":{\"mv\":%.0f,\"rs\":%.2f,\"ratio\":%.3f,\"ok\":%s},"
+             "\"valido\":%s}",
+             d.r, d.g, d.b, d.h, d.s, d.v, d.c,
+             d.tcsOk ? "true" : "false",
+             d.mqMv, d.mqRs, d.mqRatio,
+             d.mqReady ? "true" : "false",
+             d.valid ? "true" : "false");
+}
+
+static SensorReading sampleReading() {
+    SensorReading d;
+    d.r = 0.1829f;
+    d.g = 0.2122f;
+    d.b = 0.2137f;
+    d.h = 48.2f;
+    d.s = 0.145f;
+    d.v = 0.214f;
+    d.c = 12345;
+    d.mqMv = 466.0f;
+    d.mqRs = 60.84f;
+    d.mqRatio = 2.932f;
+    d.tcsOk = true;
+    d.mqReady = true;
+    d.valid = true;
+    return d;
 }
 
 /**
@@ -126,59 +165,94 @@ void setUp(void)    {}
 void tearDown(void) {}
 
 // ═══════════════════════════════════════════════════════════════════════
-// GRUPO 1: PAYLOAD JSON DEL SENSOR
-// Verifica que el firmware construye mensajes MQTT correctos.
-// Un payload malformado causaría que el broker o el backend rechacen
-// los datos silenciosamente — muy difícil de depurar sin tests.
+// GRUPO 1: PAYLOAD JSON DE LOS SENSORES
+// Verifica que el firmware construye mensajes MQTT correctos con los datos
+// del TCS34725 y del MQ-135. Un payload malformado haría que el broker o el
+// backend rechacen los datos silenciosamente — muy difícil de depurar sin tests.
 // ═══════════════════════════════════════════════════════════════════════
 
-void test_payload_tiene_claves_temperatura_y_humedad(void) {
-    char buf[80];
-    buildSensorPayload(25.5f, 60.3f, buf, sizeof(buf));
-    TEST_ASSERT_NOT_NULL(strstr(buf, "temperatura"));
-    TEST_ASSERT_NOT_NULL(strstr(buf, "humedad"));
+void test_payload_tiene_objetos_tcs_y_mq135(void) {
+    char buf[256];
+    SensorReading d = sampleReading();
+    buildSensorPayload(d, buf, sizeof(buf));
+    TEST_ASSERT_NOT_NULL(strstr(buf, "\"tcs\""));
+    TEST_ASSERT_NOT_NULL(strstr(buf, "\"mq135\""));
+}
+
+void test_payload_tiene_claves_de_color(void) {
+    char buf[256];
+    SensorReading d = sampleReading();
+    buildSensorPayload(d, buf, sizeof(buf));
+    TEST_ASSERT_NOT_NULL(strstr(buf, "\"r\""));
+    TEST_ASSERT_NOT_NULL(strstr(buf, "\"g\""));
+    TEST_ASSERT_NOT_NULL(strstr(buf, "\"b\""));
+    TEST_ASSERT_NOT_NULL(strstr(buf, "\"h\""));
+    TEST_ASSERT_NOT_NULL(strstr(buf, "\"s\""));
+    TEST_ASSERT_NOT_NULL(strstr(buf, "\"v\""));
+    TEST_ASSERT_NOT_NULL(strstr(buf, "\"c\""));
+}
+
+void test_payload_tiene_claves_de_gas(void) {
+    char buf[256];
+    SensorReading d = sampleReading();
+    buildSensorPayload(d, buf, sizeof(buf));
+    TEST_ASSERT_NOT_NULL(strstr(buf, "\"mv\""));
+    TEST_ASSERT_NOT_NULL(strstr(buf, "\"rs\""));
+    TEST_ASSERT_NOT_NULL(strstr(buf, "\"ratio\""));
 }
 
 void test_payload_es_objeto_json_con_llaves(void) {
-    char buf[80];
-    buildSensorPayload(25.5f, 60.3f, buf, sizeof(buf));
+    char buf[256];
+    SensorReading d = sampleReading();
+    buildSensorPayload(d, buf, sizeof(buf));
     TEST_ASSERT_EQUAL('{', buf[0]);
     TEST_ASSERT_EQUAL('}', buf[strlen(buf) - 1]);
 }
 
-void test_payload_temperatura_con_un_decimal(void) {
-    char buf[80];
-    buildSensorPayload(25.5f, 60.0f, buf, sizeof(buf));
-    TEST_ASSERT_NOT_NULL(strstr(buf, "25.5"));
+void test_payload_incluye_valido_true(void) {
+    char buf[256];
+    SensorReading d = sampleReading();
+    buildSensorPayload(d, buf, sizeof(buf));
+    TEST_ASSERT_NOT_NULL(strstr(buf, "\"valido\":true"));
 }
 
-void test_payload_humedad_con_un_decimal(void) {
-    char buf[80];
-    buildSensorPayload(25.0f, 60.3f, buf, sizeof(buf));
-    TEST_ASSERT_NOT_NULL(strstr(buf, "60.3"));
+void test_payload_incluye_valido_false(void) {
+    char buf[256];
+    SensorReading d = sampleReading();
+    d.valid = false;
+    buildSensorPayload(d, buf, sizeof(buf));
+    TEST_ASSERT_NOT_NULL(strstr(buf, "\"valido\":false"));
 }
 
-void test_payload_temperatura_negativa_bajo_cero(void) {
-    // SHT21 mide desde -40°C — el payload debe manejar negativos
-    char buf[80];
-    buildSensorPayload(-10.0f, 80.0f, buf, sizeof(buf));
-    TEST_ASSERT_NOT_NULL(strstr(buf, "-10.0"));
+void test_payload_color_con_cuatro_decimales(void) {
+    char buf[256];
+    SensorReading d = sampleReading();
+    buildSensorPayload(d, buf, sizeof(buf));
+    TEST_ASSERT_NOT_NULL(strstr(buf, "0.1829"));
 }
 
-void test_payload_temperatura_limite_maximo_sht21(void) {
-    // Límite superior del SHT21: 125°C
-    char buf[80];
-    buildSensorPayload(125.0f, 100.0f, buf, sizeof(buf));
-    TEST_ASSERT_NOT_NULL(strstr(buf, "125.0"));
+void test_payload_ratio_con_tres_decimales(void) {
+    char buf[256];
+    SensorReading d = sampleReading();
+    buildSensorPayload(d, buf, sizeof(buf));
+    TEST_ASSERT_NOT_NULL(strstr(buf, "2.932"));
 }
 
-void test_payload_cabe_en_buffer_mqtt_por_defecto(void) {
-    // PubSubClient tiene buffer de 256 bytes por defecto
-    // El payload más largo posible: temp=-40.0 hum=100.0
-    char buf[80];
-    buildSensorPayload(-40.0f, 100.0f, buf, sizeof(buf));
+void test_payload_no_conserva_claves_del_sht21(void) {
+    char buf[256];
+    SensorReading d = sampleReading();
+    buildSensorPayload(d, buf, sizeof(buf));
+    TEST_ASSERT_NULL(strstr(buf, "temperatura"));
+    TEST_ASSERT_NULL(strstr(buf, "humedad"));
+}
+
+void test_payload_cabe_en_buffer_mqtt_configurado(void) {
+    // setupIoT() configura PubSubClient con un buffer de 1024 bytes.
+    char buf[256];
+    SensorReading d = sampleReading();
+    buildSensorPayload(d, buf, sizeof(buf));
     int len = (int)strlen(buf);
-    TEST_ASSERT_LESS_THAN(256, len);
+    TEST_ASSERT_LESS_THAN(1024, len);
 }
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -197,7 +271,8 @@ void test_alerta_detectada_con_ALERT_al_inicio(void) {
 }
 
 void test_alerta_no_activada_por_mensaje_sensor_normal(void) {
-    TEST_ASSERT_FALSE(isAlertMessage("{\"temperatura\": 25.0, \"humedad\": 60.0}"));
+    TEST_ASSERT_FALSE(isAlertMessage(
+        "{\"tcs\":{\"r\":0.1,\"g\":0.2,\"b\":0.3},\"mq135\":{\"ratio\":2.5}}"));
 }
 
 void test_alerta_no_activada_por_payload_vacio(void) {
@@ -212,6 +287,11 @@ void test_alerta_es_case_sensitive_minuscula_no_dispara(void) {
 
 void test_alerta_no_activada_por_mensaje_ota(void) {
     TEST_ASSERT_FALSE(isAlertMessage("{\"url\":\"https://...\",\"version\":\"v1.2.0\"}"));
+}
+
+void test_alerta_no_activada_por_mensaje_de_gas_alto(void) {
+    TEST_ASSERT_FALSE(isAlertMessage(
+        "{\"mq135\":{\"mv\":466,\"rs\":60.84,\"ratio\":2.932,\"ok\":true}}"));
 }
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -398,13 +478,16 @@ void setup(void) {
     UNITY_BEGIN();
 
     // Grupo 1: JSON payload
-    RUN_TEST(test_payload_tiene_claves_temperatura_y_humedad);
+    RUN_TEST(test_payload_tiene_objetos_tcs_y_mq135);
+    RUN_TEST(test_payload_tiene_claves_de_color);
+    RUN_TEST(test_payload_tiene_claves_de_gas);
     RUN_TEST(test_payload_es_objeto_json_con_llaves);
-    RUN_TEST(test_payload_temperatura_con_un_decimal);
-    RUN_TEST(test_payload_humedad_con_un_decimal);
-    RUN_TEST(test_payload_temperatura_negativa_bajo_cero);
-    RUN_TEST(test_payload_temperatura_limite_maximo_sht21);
-    RUN_TEST(test_payload_cabe_en_buffer_mqtt_por_defecto);
+    RUN_TEST(test_payload_incluye_valido_true);
+    RUN_TEST(test_payload_incluye_valido_false);
+    RUN_TEST(test_payload_color_con_cuatro_decimales);
+    RUN_TEST(test_payload_ratio_con_tres_decimales);
+    RUN_TEST(test_payload_no_conserva_claves_del_sht21);
+    RUN_TEST(test_payload_cabe_en_buffer_mqtt_configurado);
 
     // Grupo 2: Alert detection
     RUN_TEST(test_alerta_detectada_con_prefijo_ALERT);
@@ -413,6 +496,7 @@ void setup(void) {
     RUN_TEST(test_alerta_no_activada_por_payload_vacio);
     RUN_TEST(test_alerta_es_case_sensitive_minuscula_no_dispara);
     RUN_TEST(test_alerta_no_activada_por_mensaje_ota);
+    RUN_TEST(test_alerta_no_activada_por_mensaje_de_gas_alto);
 
     // Grupo 3: OTA topic
     RUN_TEST(test_ota_topic_coincide_exactamente);

@@ -100,17 +100,21 @@ void displayHeader(time_t now) {
 }
 
 /**
- * Agrega los valores medidos de temperatura y humedad a la pantalla.
+ * Agrega el color calibrado del TCS34725 y el ratio del MQ-135 a la pantalla.
  */
-void displayMeasures(float temp, float humi) {
+void displayMeasures(float r, float g, float b, float mqRatio) {
   if (!pantallaLista) return;   // sin pantalla no se dibuja
 
   display.println("");
-  display.print("T: ");
-  display.print(temp);  // Se imprime la temperatura
-  display.print("    ");
-  display.print("H: ");
-  display.print(humi);  // Se imprime la humedad
+  display.print("R:");
+  display.print(r, 2);
+  display.print(" G:");
+  display.print(g, 2);
+  display.println("");
+  display.print("B:");
+  display.print(b, 2);
+  display.print(" MQ:");
+  display.print(mqRatio, 2);
   display.println("");
 }
 
@@ -148,17 +152,16 @@ void displayConnecting(String ssid) {
 }
 
 /**
- * Muestra en la pantalla el mensaje recibido.
- * Se recibe el mensaje, la hora actual, la temperatura y la humedad.
+ * Muestra en la pantalla el mensaje recibido y las medidas de los sensores.
  */
-void displayLoop(String message, time_t now, float temp, float humi) {
+void displayLoop(String message, time_t now, float r, float g, float b, float mqRatio) {
   if (!pantallaLista) return;   // sin pantalla no se dibuja
   if (otaEnCurso) return;       // mientras se instala, la pantalla es de la actualizacion
 
   display.clearDisplay();
   display.setCursor(0,0); 
   displayHeader(now);
-  displayMeasures(temp, humi);
+  displayMeasures(r, g, b, mqRatio);
   displayMessage(message);
   display.display();
 }

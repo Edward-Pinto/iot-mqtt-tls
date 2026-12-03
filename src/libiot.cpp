@@ -23,7 +23,8 @@
  */
 
 #include <libiot.h>
-#include <SHTSensor.h>
+#include <Adafruit_TCS34725.h>
+#include <Preferences.h>
 #include <libota.h>
 #include <libstorage.h>
 
@@ -43,9 +44,139 @@
 #define PRINT(x)
 #endif
 
-SHTSensor sht;     //Sensor SHT21
 String alert = ""; //Mensaje de alerta
 extern const char * client_id;  //ID del cliente MQTT
+
+// ═══════════════════════════════════════════════════════════════════════
+// SENSORES: TCS34725 (color) + MQ-135 (gas)
+// Lógica portada de Banano-iot, incluida su calibración en NVS.
+// ═══════════════════════════════════════════════════════════════════════
+
+// Muestras que se promedian y umbrales de validez de la lectura de color.
+static const int TCS_SAMPLES = 5;
+static const int MQ_SAMPLES = 20;
+static const float C_MAX = 60000.0f;   // por encima: sensor saturado
+static const float V_MIN = 0.10f;      // por debajo: HSV ruidoso
+
+// MQ-135 alimentado a 3.3 V, sin divisor de tensión.
+static const float VCC_SENSOR = 3.3f;
+static const float RL_KOHM = 10.0f;
+static const float DIV_FACTOR = 1.0f;
+
+// El MQ-135 necesita calentar antes de dar una medida confiable.
+static const unsigned long MQ_WARMUP_MS = 15UL * 60UL * 1000UL;
+
+struct CalColor {
+  float blanco[3];
+  float oscuro[3];
+  bool okBlanco;
+  bool okOscuro;
+};
+
+// Respaldo con los valores ya calibrados en Banano-iot. Se usa cuando la NVS
+// no tiene una calibración propia.
+static const CalColor CAL_DEFAULT = {{6910, 6839, 5158}, {23, 11, 12}, true, true};
+static const float R0_DEFAULT = 20.75f;
+
+static CalColor cal = {{1, 1, 1}, {0, 0, 0}, false, false};
+static float r0 = R0_DEFAULT;
+static bool tcsOk = false;
+
+static Adafruit_TCS34725 tcs(TCS34725_INTEGRATIONTIME_154MS, TCS34725_GAIN_4X);
+
+/**
+ * Carga desde NVS la calibración de color y el R0 del MQ-135.
+ * Si no hay datos válidos, quedan los valores por defecto de Banano-iot.
+ */
+static void loadCalibration() {
+  cal = CAL_DEFAULT;
+  r0 = R0_DEFAULT;
+
+  Preferences prefs;
+  if (!prefs.begin("cal", true)) return;
+  if (prefs.getBytesLength("tcs") == sizeof(cal)) {
+    prefs.getBytes("tcs", &cal, sizeof(cal));
+  }
+  r0 = prefs.getFloat("r0", R0_DEFAULT);
+  prefs.end();
+
+  // Si la NVS trae una calibración incompleta, se prefiere la de respaldo.
+  if (!cal.okBlanco || !cal.okOscuro) cal = CAL_DEFAULT;
+  if (r0 <= 0) r0 = R0_DEFAULT;
+}
+
+/**
+ * Promedia n lecturas crudas del TCS34725 (R, G, B y clear).
+ */
+static void readTcsAverage(int n, float out[3], float &cOut) {
+  float sr = 0, sg = 0, sb = 0, sc = 0;
+  for (int i = 0; i < n; i++) {
+    uint16_t r, g, b, c;
+    tcs.getRawData(&r, &g, &b, &c);
+    sr += r;
+    sg += g;
+    sb += b;
+    sc += c;
+  }
+  out[0] = sr / n;
+  out[1] = sg / n;
+  out[2] = sb / n;
+  cOut = sc / n;
+}
+
+/**
+ * Convierte RGB crudo a reflectancia 0..1 usando las referencias de oscuro y
+ * blanco de la calibración.
+ */
+static void calibrateRgb(float r, float g, float b, float &rc, float &gc, float &bc) {
+  float raw[3] = {r, g, b};
+  float res[3];
+  for (int i = 0; i < 3; i++) {
+    float rango = cal.blanco[i] - cal.oscuro[i];
+    res[i] = (rango > 1) ? (raw[i] - cal.oscuro[i]) / rango : 0;
+    res[i] = constrain(res[i], 0.0f, 1.0f);
+  }
+  rc = res[0];
+  gc = res[1];
+  bc = res[2];
+}
+
+/**
+ * Convierte RGB a HSV: H en grados (0..360), S y V entre 0 y 1.
+ */
+static void rgbToHsv(float r, float g, float b, float &h, float &s, float &v) {
+  float mx = max(r, max(g, b));
+  float mn = min(r, min(g, b));
+  float d = mx - mn;
+  v = mx;
+  s = (mx > 0) ? d / mx : 0;
+  if (d < 1e-6f)    h = 0;
+  else if (mx == r) h = 60.0f * fmodf((g - b) / d, 6.0f);
+  else if (mx == g) h = 60.0f * ((b - r) / d + 2.0f);
+  else              h = 60.0f * ((r - g) / d + 4.0f);
+  if (h < 0) h += 360.0f;
+}
+
+/**
+ * Promedia MQ_SAMPLES lecturas del MQ-135 y las devuelve en milivoltios.
+ */
+static float readMq135Mv() {
+  long suma = 0;
+  for (int i = 0; i < MQ_SAMPLES; i++) {
+    suma += analogReadMilliVolts(MQ135_PIN);
+    delay(5);
+  }
+  return suma / (float)MQ_SAMPLES;
+}
+
+/**
+ * Resistencia del MQ-135 en kOhm a partir de su voltaje de salida.
+ */
+static float calculateRs(float mv) {
+  float vout = (mv / 1000.0f) * DIV_FACTOR;
+  if (vout < 0.01f) return -1;
+  return RL_KOHM * (VCC_SENSOR - vout) / vout;
+}
 
 
 /**
@@ -214,43 +345,70 @@ void setupIoT() {
   Serial.println("Callback MQTT configurado: receivedCallback");
   Serial.println("==========================");
   setTime();                    //Ajusta el tiempo del dispositivo con servidores SNTP
-  setupSHT();                   //Configura el sensor SHT21
+  setupSensors();               //Configura el TCS34725 y el MQ-135
 }
 
 
 /**
- * Configura el sensor SHT21
+ * Configura el TCS34725 y el MQ-135 con sus pines y su calibración.
+ *
+ * El bus I2C ya viene abierto por startI2C(), de modo que el TCS34725 comparte
+ * bus con la pantalla sin reabrirlo en otros pines.
  */
-void setupSHT() {
-  if (sht.init()) Serial.print("SHT init(): Exitoso\n");
-  else Serial.print("SHT init(): Fallido\n");
-  sht.setAccuracy(SHTSensor::SHT_ACCURACY_MEDIUM); // soportado solo por el SHT3x
+void setupSensors() {
+  analogReadResolution(12);
+  analogSetPinAttenuation(MQ135_PIN, ADC_11db);
+
+  pinMode(LED_PIN, OUTPUT);
+  digitalWrite(LED_PIN, HIGH);
+
+  loadCalibration();
+  tcsOk = tcs.begin(TCS34725_ADDRESS, &Wire);
+
+  Serial.println("=== Configuración de sensores ===");
+  Serial.printf("TCS34725: %s (SDA=%d, SCL=%d)\n",
+                tcsOk ? "OK" : "NO detectado", I2C_SDA, I2C_SCL);
+  Serial.printf("Calibración color: blanco=%s oscuro=%s\n",
+                cal.okBlanco ? "OK" : "NO", cal.okOscuro ? "OK" : "NO");
+  Serial.printf("MQ-135: GPIO%d | R0=%.2f kOhm\n", MQ135_PIN, r0);
+  Serial.println("=================================");
 }
 
 
 /**
- * Verifica si ya es momento de hacer las mediciones de las variables.
- * si ya es tiempo, mide y envía las mediciones.
+ * Verifica si ya es momento de hacer las mediciones de los sensores.
+ * Si ya es tiempo, mide color y gas, y deja el resultado en data.
  */
 bool measure(SensorData * data) {
-  if ((millis() - measureTime) >= MEASURE_INTERVAL * 1000 ) {
-    PRINTLN("\nMidiendo variables...");
-    measureTime = millis();    
-    if (sht.readSample()) {
-        data->temperature = sht.getTemperature();
-        data->humidity = sht.getHumidity();
-        PRINT(" %RH ❖ Temperatura: ");
-        PRINTD(data->humidity, 2);
-        PRINT(" %RH ❖ Temperatura: ");
-        PRINTD(data->temperature, 2);
-        PRINTLN(" °C");
-        return true;
-    } else {
-        Serial.print("Error leyendo la muestra\n");
-        return false;
-    }
-  }
-  return false;
+  if ((millis() - measureTime) < MEASURE_INTERVAL * 1000) return false;
+
+  PRINTLN("\nMidiendo variables...");
+  measureTime = millis();
+  if (data == nullptr) return false;
+
+  float raw[3], clearAvg;
+  readTcsAverage(TCS_SAMPLES, raw, clearAvg);
+  calibrateRgb(raw[0], raw[1], raw[2], data->r, data->g, data->b);
+  rgbToHsv(data->r, data->g, data->b, data->h, data->s, data->v);
+  data->c = (uint16_t)clearAvg;
+
+  data->mqMv = readMq135Mv();
+  data->mqRs = calculateRs(data->mqMv);
+  data->mqRatio = (r0 > 0 && data->mqRs > 0) ? data->mqRs / r0 : 0;
+
+  data->tcsOk = tcsOk;
+  data->mqReady = millis() >= MQ_WARMUP_MS;
+
+  bool colorOk = tcsOk && (clearAvg < C_MAX) && (data->v >= V_MIN);
+  data->valid = colorOk && data->mqReady && (data->mqRatio > 0);
+
+  Serial.printf("TCS34725: R=%.3f G=%.3f B=%.3f H=%.1f S=%.3f V=%.3f C=%u%s\n",
+                data->r, data->g, data->b, data->h, data->s, data->v,
+                (unsigned)data->c, colorOk ? "" : " (no válido)");
+  Serial.printf("MQ-135: %.0f mV | Rs=%.2f kOhm | ratio=%.3f%s\n",
+                data->mqMv, data->mqRs, data->mqRatio,
+                data->mqReady ? "" : " (precalentando)");
+  return true;
 }
 
 /**
@@ -269,23 +427,42 @@ String checkAlert() {
 }
 
 /**
- * Publica la temperatura y humedad dadas al tópico configurado usando el cliente MQTT.
+ * Publica la medición del TCS34725 y del MQ-135 al tópico configurado.
+ *
+ * El JSON va anidado por sensor para que el backend distinga de dónde viene
+ * cada campo:
+ *   {"tcs":{"r":..,"g":..,"b":..,"h":..,"s":..,"v":..,"c":..,"ok":..},
+ *    "mq135":{"mv":..,"rs":..,"ratio":..,"ok":..},"valido":..}
  */
-void sendSensorData(float temperatura, float humedad) {
-  String data = "{";
-  data += "\"temperatura\": "+ String(temperatura, 1) +", ";
-  data += "\"humedad\": "+ String(humedad, 1);
-  data += "}";
-  char payload[data.length()+1];
-  data.toCharArray(payload,data.length()+1);
+void sendSensorData(const SensorData & data) {
+  String payload = "{";
+  payload += "\"tcs\":{";
+  payload += "\"r\":" + String(data.r, 4) + ",";
+  payload += "\"g\":" + String(data.g, 4) + ",";
+  payload += "\"b\":" + String(data.b, 4) + ",";
+  payload += "\"h\":" + String(data.h, 1) + ",";
+  payload += "\"s\":" + String(data.s, 3) + ",";
+  payload += "\"v\":" + String(data.v, 3) + ",";
+  payload += "\"c\":" + String((unsigned)data.c) + ",";
+  payload += "\"ok\":" + String(data.tcsOk ? "true" : "false");
+  payload += "},";
+  payload += "\"mq135\":{";
+  payload += "\"mv\":" + String(data.mqMv, 0) + ",";
+  payload += "\"rs\":" + String(data.mqRs, 2) + ",";
+  payload += "\"ratio\":" + String(data.mqRatio, 3) + ",";
+  payload += "\"ok\":" + String(data.mqReady ? "true" : "false");
+  payload += "},";
+  payload += "\"valido\":" + String(data.valid ? "true" : "false");
+  payload += "}";
+
   // Una linea por publicacion, siempre visible: sin ella no hay forma de saber
   // desde el monitor si el dato salio. El valor de retorno importa, porque
   // publish() devuelve false en silencio si el mensaje no cabe en el buffer.
-  bool enviado = client.publish(MQTT_TOPIC_PUB, payload);
-  Serial.printf("%s %s %s\n", enviado ? "->" : "x ", MQTT_TOPIC_PUB, payload);
+  bool enviado = client.publish(MQTT_TOPIC_PUB, payload.c_str());
+  Serial.printf("%s %s %s\n", enviado ? "->" : "x ", MQTT_TOPIC_PUB, payload.c_str());
   if (!enviado) {
     Serial.printf("   no se pudo publicar; buffer de %u bytes para %u\n",
-                  client.getBufferSize(), (unsigned)strlen(payload) + 2 + strlen(MQTT_TOPIC_PUB));
+                  client.getBufferSize(), (unsigned)payload.length() + 2 + strlen(MQTT_TOPIC_PUB));
   }
 }
 

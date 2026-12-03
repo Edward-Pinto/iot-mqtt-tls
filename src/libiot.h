@@ -32,17 +32,26 @@
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <PubSubClient.h>
-#include <SHTSensor.h>
 #include <time.h>
 
-// Pines del bus I2C. Los de fabrica de la ESP32-S3 son el 8 y el 9, pero en las
-// placas con camara esos pines ya estan ocupados por el modulo. Se fijan desde el
-// .env con I2C_SDA e I2C_SCL cuando la placa lo necesite.
+// Pines del bus I2C. Los de fabrica de la ESP32-S3 son el 8 y el 9, que es como
+// quedaron cableados los sensores en el proyecto Banano-iot. En las placas con
+// camara esos pines ya estan ocupados por el modulo. Se fijan desde el .env con
+// I2C_SDA e I2C_SCL cuando la placa lo necesite.
 #ifndef I2C_SDA
-#define I2C_SDA 19                  ///< SDA del bus I2C (sensor y pantalla)
+#define I2C_SDA 8                   ///< SDA del bus I2C (TCS34725 y pantalla)
 #endif
 #ifndef I2C_SCL
-#define I2C_SCL 20                  ///< SCL del bus I2C (sensor y pantalla)
+#define I2C_SCL 9                   ///< SCL del bus I2C (TCS34725 y pantalla)
+#endif
+
+// Pines de los sensores, tomados del proyecto Banano-iot. Se pueden sobrescribir
+// desde el .env con MQ135_PIN y LED_PIN.
+#ifndef MQ135_PIN
+#define MQ135_PIN 4                 ///< Salida analogica del MQ-135
+#endif
+#ifndef LED_PIN
+#define LED_PIN 5                   ///< LED de iluminacion del TCS34725
 #endif
 
 #define MEASURE_INTERVAL 2          ///< Intervalo en segundos de las mediciones
@@ -62,11 +71,28 @@ extern time_t now;                  ///< Timestamp de la fecha actual.
 extern long long int measureTime;   ///< Tiempo de la última medición
 extern long long int alertTime;     ///< Tiempo en que inició la última alerta
 extern String alert;                ///< Mensaje para mostrar en la pantalla
-extern SHTSensor sht;               ///< Sensor SHT21
 
+/**
+ * Medición de color del TCS34725 y de gas del MQ-135.
+ *
+ * r, g y b son reflectancias calibradas entre 0 y 1 (usando las referencias de
+ * oscuro y blanco guardadas en NVS, con los valores de Banano-iot por defecto).
+ * h, s y v son su equivalente HSV. c es el canal clear crudo.
+ */
 typedef struct {
-  float temperature;
-  float humidity;
+  float r;
+  float g;
+  float b;
+  float h;
+  float s;
+  float v;
+  uint16_t c;
+  float mqMv;       ///< Voltaje del MQ-135 en milivoltios
+  float mqRs;       ///< Resistencia del sensor en kOhm
+  float mqRatio;    ///< Rs / R0 (menor = más gas)
+  bool tcsOk;       ///< El TCS34725 respondió al inicializar
+  bool mqReady;     ///< El MQ-135 ya cumplió el precalentamiento
+  bool valid;       ///< La lectura de color y el MQ-135 son utilizables
 } SensorData;
 
 void startI2C();                    ///< Abre el bus I2C en los pines configurados. Va antes que la pantalla
@@ -74,11 +100,11 @@ time_t setTime();                   ///< Función setTime que ajusta el tiempo d
 bool measure(SensorData * data);    ///< Función measure que verifica si ya es momento de hacer las mediciones de las variables
 void reconnect();                   ///< Función que se ejecuta cuando se establece conexión con el servidor MQTT
 void setupIoT();                    ///< Función setupIoT que configura el certificado raíz, el servidor MQTT y el puerto
-void setupSHT();                    ///< Función setupSHT que configura el sensor SHT21
+void setupSensors();                ///< Función setupSensors que configura el TCS34725 y el MQ-135
 void checkMQTT();                   ///< Función checkMQTT que verifica si el dispositivo está conectado al broker MQTT y si no lo está, intenta reconectar
 String checkAlert();                ///< Función checkAlert que verifica si ha llegado alguna alerta al dispositivo
 void receivedCallback(char* topic, byte* payload, unsigned int length); ///< Función receivedCallback que se ejecuta cuando llega un mensaje a la suscripción MQTT
-void sendSensorData(float temperatura, float humedad); ///< Función sendSensorData que publica la temperatura y humedad dadas al tópico configurado usando el cliente MQTT
+void sendSensorData(const SensorData & data); ///< Función sendSensorData que publica la medición de los sensores al tópico configurado usando el cliente MQTT
 String getMacAddress();             ///< Función getMacAddress que adquiere la dirección MAC del dispositivo y la retorna en formato de cadena  
 
 #endif /* LIBIOT_H */

@@ -38,10 +38,10 @@ extern Adafruit_SSD1306 display; ///< Pantalla OLED vinculada al dispositivo
 bool startDisplay();                    ///< Vincula la pantalla al dispositivo y asigna el color de texto blanco como predeterminado. 
 void displayNoSignal();                 ///< Imprime en la pantalla un mensaje de "No hay señal".
 void displayHeader(time_t now);         ///< Agrega a la pantalla el header con mensaje "IOT Sensors" y en seguida la hora actual
-void displayMeasures(float temp, float humi);  ///< Agrega los valores medidos de temperatura y humedad a la pantalla
+void displayMeasures(float r, float g, float b, float mqRatio);  ///< Agrega el color calibrado y el ratio del MQ-135 a la pantalla
 void displayMessage(String message);    ///< Agrega el mensaje indicado a la pantalla. Si el mensaje es OK, se busca mostrarlo centrado.
 void displayConnecting(String ssid);    ///< Muestra en la pantalla el mensaje de "Connecting to:" y luego el nombre de la red a la que se conecta.
-void displayLoop(String message, time_t now, float temp, float humi); ///< Muestra en la pantalla el mensaje recibido, las medidas de temperatura y humedad.
+void displayLoop(String message, time_t now, float r, float g, float b, float mqRatio); ///< Muestra en la pantalla el mensaje y las medidas de los sensores.
 void displayOTA(const String& version, int porcentaje); ///< Muestra el avance de una actualizacion remota: version que se instala, porcentaje y barra.
 void displayOTAFinalizada();            ///< Devuelve la pantalla al bucle principal cuando la actualizacion termina, se instale o falle.
 

@@ -33,7 +33,7 @@
 // Versi?n del firmware
 #define FIRMWARE_VERSION "v1.1.1"
 
-SensorData data;  // Estructura para almacenar los datos de temperatura y humedad del SHT21
+SensorData data;  // Estructura para la medición del TCS34725 y del MQ-135
 time_t hora;      // Timestamp de la hora actual
 
 /**
@@ -111,8 +111,8 @@ void loop() {
   checkWiFi();                                                   // Paso 1. Verifica la conexión a la red WiFi y si no está conectado, intenta reconectar
   checkMQTT();                                                   // Paso 2. Verifica la conexión al servidor MQTT y si no está conectado, intenta reconectar
   String message = checkAlert();                                 // Paso 3. Verifica si hay alertas y las retorna en caso de haberlas
-  if(measure(&data)){                                            // Paso 4. Realiza una medición de temperatura y humedad
-    displayLoop(message, hora, data.temperature, data.humidity); // Paso 5. Muestra en la pantalla el mensaje recibido, las medidas de temperatura y humedad
-    sendSensorData(data.temperature, data.humidity);             // Paso 6. Envía los datos de temperatura y humedad al servidor MQTT
+  if(measure(&data)){                                            // Paso 4. Realiza una medición de color y gas
+    displayLoop(message, hora, data.r, data.g, data.b, data.mqRatio); // Paso 5. Muestra en la pantalla el mensaje y las medidas
+    sendSensorData(data);                                        // Paso 6. Envía el JSON con los datos de los sensores al servidor MQTT
   }   
 }

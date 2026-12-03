@@ -148,7 +148,7 @@ void test_chip_info_tiene_cores_validos(void) {
 // ═══════════════════════════════════════════════════════════════════════
 // GRUPO 3: CPU Y TEMPORIZACIÓN
 // El firmware usa millis() para medir intervalos de 2 segundos entre
-// lecturas del SHT21 y 60 segundos de duración de alertas.
+// lecturas del TCS34725/MQ-135 y 60 segundos de duración de alertas.
 // Un clock incorrecto causaría mediciones en el momento equivocado.
 // ═══════════════════════════════════════════════════════════════════════
 

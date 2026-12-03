@@ -11,6 +11,8 @@ Import("env")
 OPCIONALES = {
     "I2C_SDA": "numero",    # pin SDA del bus I2C
     "I2C_SCL": "numero",    # pin SCL del bus I2C
+    "MQ135_PIN": "numero",  # salida analogica del MQ-135
+    "LED_PIN": "numero",    # LED de iluminacion del TCS34725
     "OTA_MODEL": "texto",   # modelo de placa en el canal flota/<modelo>/ota
 }
 
