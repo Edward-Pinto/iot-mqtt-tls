@@ -35,13 +35,21 @@
 #include <PubSubClient.h>
 
 // Constantes para OTA
-// El aviso de firmware nuevo se dirige a un modelo de placa, no a un dispositivo:
-// un solo mensaje llega a toda la flota que comparte binario. El modelo se puede
-// fijar desde el .env con OTA_MODEL; si no se define, se usa el de esta serie.
-#ifndef OTA_MODEL
-#define OTA_MODEL "esp32-s3"
+// El aviso de OTA viaja por el canal "in" del propio dispositivo, el único
+// donde la ACL del broker deja suscribirse al usuario del ESP32.
+#ifndef OTA_EDIFICIO
+#define OTA_EDIFICIO "edificio1"
 #endif
-#define OTA_TOPIC "flota/" OTA_MODEL "/ota"  // Tópico donde se anuncia el firmware nuevo
+#ifndef OTA_PISO
+#define OTA_PISO "piso1"
+#endif
+#ifndef OTA_LAB
+#define OTA_LAB "lab1"
+#endif
+#ifndef OTA_DEVICE
+#define OTA_DEVICE "sensor_01"   // debe ser idéntico a MQTT_USER
+#endif
+#define OTA_TOPIC "univ/" OTA_EDIFICIO "/" OTA_PISO "/" OTA_LAB "/" OTA_DEVICE "/in"
 #define OTA_BUFFER_SIZE 4096                 // Tamaño del buffer para descargar firmware
 
 // Tiempo maximo sin recibir un solo byte antes de dar la descarga por perdida.
