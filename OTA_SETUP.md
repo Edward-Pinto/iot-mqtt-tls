@@ -10,8 +10,8 @@ Estas instrucciones envían una OTA a los dispositivos suscritos al tópico `flo
 
 ### Qué dispara la OTA
 - El trabajo `build-and-publish` de `.github/workflows/ci.yml` se ejecuta cuando:
-  - Haces push a `main` (compila), y/o
-  - Publicas un tag con formato `vX.Y.Z` (compila, nombra el binario con esa versión y envía mensaje OTA por MQTT).
+  - Haces push a `main`: compila y sube una compilación de paso con nombre `firmware_dev-2026-04-16_10-30.bin`.
+  - Publicas un tag con formato `vX.Y.Z`: compila, sube `firmware_vX.Y.Z.bin` y envía el mensaje OTA por MQTT.
 
 ### Pasos cuando tengas código nuevo
 1) Asegúrate de haber hecho commit y push de tus cambios a `main`:

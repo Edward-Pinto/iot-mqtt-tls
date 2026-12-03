@@ -138,18 +138,15 @@ jobs:
             echo "FIRMWARE_VERSION=dev-${DATE}" >> $GITHUB_ENV
           fi
 
-      # La clave dentro del bucket separa lo que es una version publicada de lo
-      # que es una compilacion de paso. Las de paso cuelgan de .../dev/, que es
-      # el prefijo al que la regla de ciclo de vida del bucket le pone fecha de
-      # caducidad: sin eso, cada integracion en main deja un binario para
-      # siempre.
+      # El nombre del archivo incluye la version sin carpetas intermedias:
+      # firmware_v1.2.0.bin para una version publicada y
+      # firmware_dev-2026-04-16_10-30.bin para una compilacion de paso. La regla
+      # de ciclo de vida del bucket distingue ambas por el prefijo firmware_dev-,
+      # al que le pone fecha de caducidad: sin eso, cada integracion en main deja
+      # un binario para siempre.
       - name: Set firmware object key
         run: |
-          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
-            echo "FIRMWARE_KEY=firmware/esp32-s3/${FIRMWARE_VERSION}.bin" >> $GITHUB_ENV
-          else
-            echo "FIRMWARE_KEY=firmware/esp32-s3/dev/${FIRMWARE_VERSION}.bin" >> $GITHUB_ENV
-          fi
+          echo "FIRMWARE_KEY=firmware_${FIRMWARE_VERSION}.bin" >> $GITHUB_ENV
 
       - name: Build firmware
         run: platformio run

@@ -39,12 +39,15 @@ jobs:
       - name: Buscar la última versión publicada
         if: env.S3_BUCKET_NAME != ''
         run: |
-          # Se miran solo las versiones, no las compilaciones de paso: el
-          # prefijo .../dev/ queda fuera. De las que quedan, la mas reciente.
+          # La convencion es plana: firmware_v1.0.0.bin para las versiones y
+          # firmware_dev-<fecha>.bin para las compilaciones de paso. Se listan
+          # todos los objetos bajo el prefijo comun y se descartan las de
+          # desarrollo, de modo que solo queden las versiones publicadas; de
+          # esas, la mas reciente.
           clave=$(aws s3api list-objects-v2 \
             --bucket "$S3_BUCKET_NAME" \
-            --prefix "firmware/esp32-s3/" \
-            --query "reverse(sort_by(Contents[?!contains(Key, '/dev/')], &LastModified))[0].Key" \
+            --prefix "firmware_" \
+            --query "reverse(sort_by(Contents[?!contains(Key, 'firmware_dev-')], &LastModified))[0].Key" \
             --output text)
           if [ -z "$clave" ] || [ "$clave" = "None" ]; then
             echo "No hay ninguna versión publicada todavía; no hay nada que refrescar."
@@ -52,6 +55,7 @@ jobs:
             exit 0
           fi
           version=$(basename "$clave" .bin)
+          version=${version#firmware_}
           echo "Última versión publicada: $version ($clave)"
           echo "HAY_VERSION=si" >> $GITHUB_ENV
           echo "FIRMWARE_KEY=$clave" >> $GITHUB_ENV
