@@ -146,7 +146,11 @@ jobs:
       # un binario para siempre.
       - name: Set firmware object key
         run: |
-          echo "FIRMWARE_KEY=firmware_${FIRMWARE_VERSION}.bin" >> $GITHUB_ENV
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            echo "FIRMWARE_KEY=firmware/esp32-s3/${FIRMWARE_VERSION}.bin" >> $GITHUB_ENV
+          else
+            echo "FIRMWARE_KEY=firmware/esp32-s3/dev/${FIRMWARE_VERSION}.bin" >> $GITHUB_ENV
+          fi
 
       - name: Build firmware
         run: platformio run

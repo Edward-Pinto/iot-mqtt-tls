@@ -46,8 +46,8 @@ jobs:
           # esas, la mas reciente.
           clave=$(aws s3api list-objects-v2 \
             --bucket "$S3_BUCKET_NAME" \
-            --prefix "firmware_" \
-            --query "reverse(sort_by(Contents[?!contains(Key, 'firmware_dev-')], &LastModified))[0].Key" \
+            --prefix "firmware/esp32-s3/" \
+            --query "reverse(sort_by(Contents[?!contains(Key, '/dev/')], &LastModified))[0].Key" \
             --output text)
           if [ -z "$clave" ] || [ "$clave" = "None" ]; then
             echo "No hay ninguna versión publicada todavía; no hay nada que refrescar."
