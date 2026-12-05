@@ -18,11 +18,14 @@ confirmacion del broker, y sin confirmacion esto falla y lo dice.
 Variables que espera:
   FIRMWARE_VERSION  la version que se anuncia, por ejemplo v1.2.0
   FIRMWARE_URL      la direccion firmada desde la que se descarga
-  DEVICE_TOPIC      el canal de la flota, por ejemplo flota/esp32-s3/ota
+  DEVICE_TOPIC      el canal "in" del dispositivo, por ejemplo
+                    univ/edificio1/piso1/lab1/sensor_01/in
   MQTT_SERVER       nombre del broker
   MQTT_PORT         8883 para TLS
-  MQTT_USER         opcional
-  MQTT_PASSWORD     opcional
+  OTA_MQTT_USER     usuario del backend que publica el aviso (recomendado)
+  OTA_MQTT_PASSWORD clave de ese usuario
+  MQTT_USER         alternativa si OTA_MQTT_USER no está definido
+  MQTT_PASSWORD     alternativa si OTA_MQTT_PASSWORD no está definido
 """
 import json
 import os
@@ -60,8 +63,13 @@ def principal() -> int:
         return 1
 
     puerto = int(os.environ.get("MQTT_PORT", "1883"))
-    usuario = os.environ.get("MQTT_USER") or None
-    clave = os.environ.get("MQTT_PASSWORD") or ""
+    # El aviso lo publica el backend, no el dispositivo. Se prefieren las
+    # credenciales OTA_* del .env; los workflows también las pasan con ese
+    # nombre. MQTT_USER/MQTT_PASSWORD quedan como respaldo para ejecuciones
+    # antiguas o manuales.
+    usuario = os.environ.get("OTA_MQTT_USER") or os.environ.get("MQTT_USER") or None
+    clave = (os.environ.get("OTA_MQTT_PASSWORD")
+             or os.environ.get("MQTT_PASSWORD") or "")
 
     carga = json.dumps({"version": version, "url": url})
     if len(carga) > LIMITE_DE_LA_CARGA:

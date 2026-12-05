@@ -2,6 +2,7 @@
 #include <WebServer.h>
 #include <libstorage.h>
 #include <libprovision.h>
+#include <liblog.h>
 
 static WebServer server(80);
 static bool s_isProvisioning = false;
@@ -38,7 +39,7 @@ void startProvisioningAP() {
   String apName = String("ESP32-Setup-") + String((uint32_t)ESP.getEfuseMac(), HEX);
   WiFi.softAP(apName.c_str());
   IPAddress ip = WiFi.softAPIP();
-  Serial.print("Provisioning AP "); Serial.print(apName); Serial.print(" IP "); Serial.println(ip);
+  Log.print("Provisioning AP "); Log.print(apName); Log.print(" IP "); Log.println(ip);
   server.on("/", HTTP_GET, handleRoot);
   server.on("/save", HTTP_POST, handleSave);
   server.begin();

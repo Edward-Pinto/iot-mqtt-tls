@@ -28,15 +28,20 @@ Crea un archivo llamado `.env` en la raíz del proyecto (al mismo nivel que `pla
 
 ```env
 # Configuración de ubicación
-COUNTRY=colombia
-STATE=valle
-CITY=tulua
+COUNTRY=univ
+STATE=edificio1
+CITY=piso1
 
 # Configuración MQTT
-MQTT_SERVER=mqtt.alvarosalazar.freeddns.org
+MQTT_SERVER=bananin.ddns.net
 MQTT_PORT=8883
-MQTT_USER=alvaro
-MQTT_PASSWORD=supersecreto
+# Dispositivo (se compila en el firmware)
+MQTT_USER=sensor_01
+MQTT_PASSWORD=clave_del_dispositivo
+
+# Backend que publica los avisos OTA (solo CI)
+OTA_MQTT_USER=backend_univ
+OTA_MQTT_PASSWORD=clave_del_backend
 
 # Configuración WiFi
 WIFI_SSID=MAXELL_2.4_F2F

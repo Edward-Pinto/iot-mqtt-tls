@@ -5,7 +5,11 @@
 - El dispositivo encendido y cerca
 
 ### Paso 1: Entrar al modo de configuración (si hace falta)
-- Si el dispositivo es nuevo o fue restablecido, creará su propia red Wi‑Fi automáticamente.
+- Si el firmware se compiló con `WIFI_SSID`/`WIFI_PASSWORD` en el `.env`, el
+  primer arranque intenta conectarse a esa red y la guarda en NVS.
+- El AP de configuración aparece cuando no hay credenciales guardadas ni
+  compiladas, cuando esas credenciales no conectan, o después de un factory
+  reset.
 - Si ya estaba configurado y quieres cambiar la red:
   - Apaga el dispositivo.
   - Mantén presionado el botón BOOT (GPIO0) mientras lo enciendes durante al menos 3 segundos.

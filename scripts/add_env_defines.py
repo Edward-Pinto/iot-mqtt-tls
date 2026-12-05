@@ -1,12 +1,33 @@
-# Define en tiempo de compilacion las variables opcionales del .env.
+# Carga el .env y define las variables del firmware en tiempo de compilacion.
 #
-# Las obligatorias (COUNTRY, MQTT_SERVER, ...) las lee platformio.ini con
-# ${sysenv.VARIABLE}. Las opcionales no pueden ir ahi: si la variable falta,
-# ${sysenv.VARIABLE} se expande a vacio y "-D I2C_SDA=" no compila. Aqui se
-# definen solo si existen, y si no, valen los #ifndef de las cabeceras.
+# Antes las obligatorias se leian con ${sysenv.VARIABLE} desde platformio.ini.
+# Eso solo funcionaba si quien compilaba habia hecho "source .env": el boton
+# de PlatformIO en VS Code no lo hace, de modo que el firmware se compilaba en
+# silencio con los valores por defecto de secrets.cpp. Aqui se leen el .env y
+# el entorno del proceso en un solo lugar, sin depender de como se invoque pio.
+#
+# Precedencia: variable de entorno no vacia > .env > valor por defecto de
+# secrets.cpp. Asi GitHub Actions puede seguir inyectando sus secrets, y en
+# local basta con tener el .env.
 import os
+from pathlib import Path
 
 Import("env")
+
+PROJECT_DIR = Path(env.subst("$PROJECT_DIR"))
+ENV_FILE = PROJECT_DIR / ".env"
+
+OBLIGATORIAS = (
+    "COUNTRY",
+    "STATE",
+    "CITY",
+    "MQTT_SERVER",
+    "MQTT_PORT",
+    "MQTT_USER",
+    "MQTT_PASSWORD",
+    "WIFI_SSID",
+    "WIFI_PASSWORD",
+)
 
 OPCIONALES = {
     "I2C_SDA": "numero",    # pin SDA del bus I2C
@@ -15,6 +36,61 @@ OPCIONALES = {
     "LED_PIN": "numero",    # LED de iluminacion del TCS34725
     "OTA_MODEL": "texto",   # modelo de placa en el canal flota/<modelo>/ota
 }
+
+
+def cargar_dotenv(ruta):
+    """Vuelca el .env en os.environ sin pisar lo que ya venga definido."""
+    if not ruta.is_file():
+        return False
+    for linea in ruta.read_text(encoding="utf-8").splitlines():
+        linea = linea.strip()
+        if not linea or linea.startswith("#"):
+            continue
+        if linea.startswith("export "):
+            linea = linea[len("export "):].lstrip()
+        if "=" not in linea:
+            continue
+        clave, valor = linea.split("=", 1)
+        clave = clave.strip()
+        valor = valor.strip()
+        # Las comillas son del .env, no parte del valor.
+        if len(valor) >= 2 and valor[0] == valor[-1] and valor[0] in "\"'":
+            valor = valor[1:-1]
+        # Una variable real no vacia manda sobre el archivo (CI, overrides).
+        if not os.environ.get(clave, "").strip():
+            os.environ[clave] = valor
+    return True
+
+
+if cargar_dotenv(ENV_FILE):
+    print(f"[add_env_defines] .env cargado desde {ENV_FILE}")
+else:
+    print("[add_env_defines] sin .env; se usa el entorno del proceso")
+
+faltan = []
+for nombre in OBLIGATORIAS:
+    valor = os.environ.get(nombre, "").strip()
+    if not valor:
+        faltan.append(nombre)
+        continue
+    if nombre == "MQTT_PORT":
+        try:
+            int(valor)
+        except ValueError:
+            print(f"[add_env_defines] MQTT_PORT='{valor}' no es un numero; se ignora")
+            faltan.append(nombre)
+            continue
+        env.Append(CPPDEFINES=[(nombre, valor)])
+    else:
+        env.Append(CPPDEFINES=[(nombre, env.StringifyMacro(valor))])
+    print(f"[add_env_defines] {nombre} definido")
+
+if faltan:
+    print(
+        "[add_env_defines] faltan variables: "
+        + ", ".join(faltan)
+        + "; secrets.cpp usara sus valores por defecto"
+    )
 
 for nombre, tipo in OPCIONALES.items():
     valor = os.environ.get(nombre, "").strip()

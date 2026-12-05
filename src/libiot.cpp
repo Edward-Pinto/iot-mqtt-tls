@@ -23,6 +23,7 @@
  */
 
 #include <libiot.h>
+#include <liblog.h>
 #include <Adafruit_TCS34725.h>
 #include <Preferences.h>
 #include <libota.h>
@@ -35,9 +36,9 @@
 
 //#define PRINT
 #ifdef PRINT
-#define PRINTD(x, y) Serial.println(x, y)
-#define PRINTLN(x) Serial.println(x)
-#define PRINT(x) Serial.print(x)
+#define PRINTD(x, y) Log.println(x, y)
+#define PRINTLN(x) Log.println(x)
+#define PRINT(x) Log.print(x)
 #else
 #define PRINTD(x, y)
 #define PRINTLN(x)
@@ -184,19 +185,19 @@ static float calculateRs(float mv) {
  */
 time_t setTime() {
   //Sincroniza la hora del dispositivo con el servidor SNTP (Simple Network Time Protocol)
-  Serial.print("Ajustando el tiempo usando SNTP");
+  Log.print("Ajustando el tiempo usando SNTP");
   configTime(-5 * 3600, 0, "pool.ntp.org", "time.nist.gov"); //Configura la zona horaria y los servidores SNTP
   now = time(nullptr);              //Obtiene la hora actual
   while (now < 1700000000) {        //Espera a que el tiempo sea mayor a 1700000000 (1 de enero de 2024)
     delay(500);                     //Espera 500ms antes de volver a intentar obtener la hora
-    Serial.print(".");
+    Log.print(".");
     now = time(nullptr);            //Obtiene la hora actual
   }
-  Serial.println(" hecho!");
+  Log.println(" hecho!");
   struct tm timeinfo;               //Estructura que almacena la información de la hora
   gmtime_r(&now, &timeinfo);        //Obtiene la hora actual
-  Serial.print("Tiempo actual: ");  //Una vez obtiene la hora, imprime en el monitor el tiempo actual
-  Serial.print(asctime(&timeinfo));
+  Log.print("Tiempo actual: ");  //Una vez obtiene la hora, imprime en el monitor el tiempo actual
+  Log.print(asctime(&timeinfo));
   return now;
 }
 
@@ -218,16 +219,16 @@ void checkMQTT() {
   bool loopResult = client.loop();
   if (!loopResult && client.connected()) {
     // Si loop() retorna false pero estamos conectados, podría haber un problema
-    Serial.println("⚠ client.loop() retornó false (podría indicar problema de conexión)");
+    Log.println("⚠ client.loop() retornó false (podría indicar problema de conexión)");
   }
   
   // Debug periódico cada 30 segundos
   unsigned long now = millis();
   if (now - lastMQTTDebug > MQTT_DEBUG_INTERVAL) {
     lastMQTTDebug = now;
-    Serial.println("=== Healthcheck MQTT (cada 30s) ===");
-    Serial.print("Conectado: ");
-    Serial.println(client.connected() ? "✅UP" : "❌DOWN");
+    Log.println("=== Healthcheck MQTT (cada 30s) ===");
+    Log.print("Conectado: ");
+    Log.println(client.connected() ? "✅UP" : "❌DOWN");
   }
 }
 
@@ -251,35 +252,35 @@ String getMacAddress() {
  */
 void reconnect() {
   while (!client.connected()) { //Mientras no esté conectado al servidor MQTT
-    Serial.println("=== Intentando conectar a MQTT ===");
-    Serial.print("Servidor: ");
-    Serial.println(mqtt_server);
-    Serial.print("Puerto: ");
-    Serial.println(mqtt_port);
-    Serial.print("Usuario: ");
-    Serial.println(mqtt_user);
-    Serial.print("Client ID: ");
-    Serial.println(client_id);
-    Serial.print("Conectando...");
+    Log.println("=== Intentando conectar a MQTT ===");
+    Log.print("Servidor: ");
+    Log.println(mqtt_server);
+    Log.print("Puerto: ");
+    Log.println(mqtt_port);
+    Log.print("Usuario: ");
+    Log.println(mqtt_user);
+    Log.print("Client ID: ");
+    Log.println(client_id);
+    Log.print("Conectando...");
     if (client.connect(client_id, mqtt_user, mqtt_password)) { //Intenta conectarse al servidor MQTT
-      Serial.println(" ✓ CONECTADO");
+      Log.println(" ✓ CONECTADO");
       
       // CRÍTICO: Reconfigurar el callback después de reconectar
       client.setCallback(receivedCallback);
-      Serial.println("✓ Callback reconfigurado después de reconexión");
+      Log.println("✓ Callback reconfigurado después de reconexión");
       
       // Imprimir versión del firmware al conectar (usar versión guardada)
       String firmwareVersion = getFirmwareVersion();
-      Serial.print("Firmware: ");
-      Serial.println(firmwareVersion);
+      Log.print("Firmware: ");
+      Log.println(firmwareVersion);
       
-      Serial.println("=== Suscripciones MQTT ===");
+      Log.println("=== Suscripciones MQTT ===");
       // Se suscribe al tópico de suscripción con QoS 1
       bool subResult = client.subscribe(MQTT_TOPIC_SUB, 1);
       if (subResult) {
-        Serial.println("✓ Suscrito exitosamente a " + String(MQTT_TOPIC_SUB));
+        Log.println("✓ Suscrito exitosamente a " + String(MQTT_TOPIC_SUB));
       } else {
-        Serial.println("✗ Error al suscribirse a " + String(MQTT_TOPIC_SUB));
+        Log.println("✗ Error al suscribirse a " + String(MQTT_TOPIC_SUB));
       }
       
       // Procesar mensajes para confirmar suscripciones
@@ -292,15 +293,15 @@ void reconnect() {
       client.loop();
       delay(100);
       
-      Serial.println("==========================");
-      Serial.println("Listo para recibir mensajes MQTT");
+      Log.println("==========================");
+      Log.println("Listo para recibir mensajes MQTT");
     } else {
-      Serial.println(" ✗ FALLÓ");
-      Serial.println("Problema con la conexión, revise los valores de las constantes MQTT");
+      Log.println(" ✗ FALLÓ");
+      Log.println("Problema con la conexión, revise los valores de las constantes MQTT");
       int state = client.state();
-      Serial.print("Código de error = ");
+      Log.print("Código de error = ");
       alert = "MQTT error: " + String(state);
-      Serial.println(state);
+      Log.println(state);
       if ( client.state() == MQTT_CONNECT_UNAUTHORIZED ) ESP.deepSleep(0);
       delay(5000); // Espera 5 segundos antes de volver a intentar
     }
@@ -320,7 +321,7 @@ void reconnect() {
  */
 void startI2C() {
   Wire.begin(I2C_SDA, I2C_SCL);
-  Serial.printf("Bus I2C en SDA=%d, SCL=%d\n", I2C_SDA, I2C_SCL);
+  Log.printf("Bus I2C en SDA=%d, SCL=%d\n", I2C_SDA, I2C_SCL);
 }
 
 void setupIoT() {
@@ -331,19 +332,19 @@ void setupIoT() {
   client.setBufferSize(1024);
   
   client.setCallback(receivedCallback);       //Configura la función que se ejecutará cuando lleguen mensajes a la suscripción
-  Serial.println("=== Configuración MQTT ===");
-  Serial.print("Servidor MQTT: ");
-  Serial.println(mqtt_server);
-  Serial.print("Puerto MQTT: ");
-  Serial.println(mqtt_port);
-  Serial.print("Usuario MQTT: ");
-  Serial.println(mqtt_user);
-  Serial.print("Client ID: ");
-  Serial.println(client_id);
-  Serial.print("Buffer size: ");
-  Serial.println(client.getBufferSize());
-  Serial.println("Callback MQTT configurado: receivedCallback");
-  Serial.println("==========================");
+  Log.println("=== Configuración MQTT ===");
+  Log.print("Servidor MQTT: ");
+  Log.println(mqtt_server);
+  Log.print("Puerto MQTT: ");
+  Log.println(mqtt_port);
+  Log.print("Usuario MQTT: ");
+  Log.println(mqtt_user);
+  Log.print("Client ID: ");
+  Log.println(client_id);
+  Log.print("Buffer size: ");
+  Log.println(client.getBufferSize());
+  Log.println("Callback MQTT configurado: receivedCallback");
+  Log.println("==========================");
   setTime();                    //Ajusta el tiempo del dispositivo con servidores SNTP
   setupSensors();               //Configura el TCS34725 y el MQ-135
 }
@@ -365,13 +366,13 @@ void setupSensors() {
   loadCalibration();
   tcsOk = tcs.begin(TCS34725_ADDRESS, &Wire);
 
-  Serial.println("=== Configuración de sensores ===");
-  Serial.printf("TCS34725: %s (SDA=%d, SCL=%d)\n",
+  Log.println("=== Configuración de sensores ===");
+  Log.printf("TCS34725: %s (SDA=%d, SCL=%d)\n",
                 tcsOk ? "OK" : "NO detectado", I2C_SDA, I2C_SCL);
-  Serial.printf("Calibración color: blanco=%s oscuro=%s\n",
+  Log.printf("Calibración color: blanco=%s oscuro=%s\n",
                 cal.okBlanco ? "OK" : "NO", cal.okOscuro ? "OK" : "NO");
-  Serial.printf("MQ-135: GPIO%d | R0=%.2f kOhm\n", MQ135_PIN, r0);
-  Serial.println("=================================");
+  Log.printf("MQ-135: GPIO%d | R0=%.2f kOhm\n", MQ135_PIN, r0);
+  Log.println("=================================");
 }
 
 
@@ -402,10 +403,10 @@ bool measure(SensorData * data) {
   bool colorOk = tcsOk && (clearAvg < C_MAX) && (data->v >= V_MIN);
   data->valid = colorOk && data->mqReady && (data->mqRatio > 0);
 
-  Serial.printf("TCS34725: R=%.3f G=%.3f B=%.3f H=%.1f S=%.3f V=%.3f C=%u%s\n",
+  Log.printf("TCS34725: R=%.3f G=%.3f B=%.3f H=%.1f S=%.3f V=%.3f C=%u%s\n",
                 data->r, data->g, data->b, data->h, data->s, data->v,
                 (unsigned)data->c, colorOk ? "" : " (no válido)");
-  Serial.printf("MQ-135: %.0f mV | Rs=%.2f kOhm | ratio=%.3f%s\n",
+  Log.printf("MQ-135: %.0f mV | Rs=%.2f kOhm | ratio=%.3f%s\n",
                 data->mqMv, data->mqRs, data->mqRatio,
                 data->mqReady ? "" : " (precalentando)");
   return true;
@@ -459,9 +460,9 @@ void sendSensorData(const SensorData & data) {
   // desde el monitor si el dato salio. El valor de retorno importa, porque
   // publish() devuelve false en silencio si el mensaje no cabe en el buffer.
   bool enviado = client.publish(MQTT_TOPIC_PUB, payload.c_str());
-  Serial.printf("%s %s %s\n", enviado ? "->" : "x ", MQTT_TOPIC_PUB, payload.c_str());
+  Log.printf("%s %s %s\n", enviado ? "->" : "x ", MQTT_TOPIC_PUB, payload.c_str());
   if (!enviado) {
-    Serial.printf("   no se pudo publicar; buffer de %u bytes para %u\n",
+    Log.printf("   no se pudo publicar; buffer de %u bytes para %u\n",
                   client.getBufferSize(), (unsigned)payload.length() + 2 + strlen(MQTT_TOPIC_PUB));
   }
 }
@@ -474,12 +475,12 @@ void sendSensorData(const SensorData & data) {
  * También verifica si el mensaje es para actualización OTA.
  */
 void receivedCallback(char* topic, byte* payload, unsigned int length) {
-  Serial.println("\n*** CALLBACK MQTT DISPARADO ***");
-  Serial.print("Topic recibido: [");
-  Serial.print(topic);
-  Serial.print("] (longitud payload: ");
-  Serial.print(length);
-  Serial.println(")");
+  Log.println("\n*** CALLBACK MQTT DISPARADO ***");
+  Log.print("Topic recibido: [");
+  Log.print(topic);
+  Log.print("] (longitud payload: ");
+  Log.print(length);
+  Log.println(")");
   
   // Crear buffer para el payload (agregar null terminator)
   // Usar String para evitar problemas con VLA
@@ -488,42 +489,42 @@ void receivedCallback(char* topic, byte* payload, unsigned int length) {
     data += (char)payload[i];
   }
   
-  Serial.print("Payload: ");
-  Serial.println(data);
+  Log.print("Payload: ");
+  Log.println(data);
   
   // Compara el topic recibido con el topic OTA
   String topicStr = String(topic);
   String otaTopicStr = String(OTA_TOPIC);
   
-  Serial.println("--- Comparación de topics ---");
-  Serial.print("Topic recibido: '");
-  Serial.print(topicStr);
-  Serial.print("' (longitud: ");
-  Serial.print(topicStr.length());
-  Serial.println(")");
-  Serial.print("OTA_TOPIC esperado: '");
-  Serial.print(otaTopicStr);
-  Serial.print("' (longitud: ");
-  Serial.print(otaTopicStr.length());
-  Serial.println(")");
-  Serial.print("¿Coinciden? ");
-  Serial.println(topicStr == otaTopicStr ? "SÍ" : "NO");
+  Log.println("--- Comparación de topics ---");
+  Log.print("Topic recibido: '");
+  Log.print(topicStr);
+  Log.print("' (longitud: ");
+  Log.print(topicStr.length());
+  Log.println(")");
+  Log.print("OTA_TOPIC esperado: '");
+  Log.print(otaTopicStr);
+  Log.print("' (longitud: ");
+  Log.print(otaTopicStr.length());
+  Log.println(")");
+  Log.print("¿Coinciden? ");
+  Log.println(topicStr == otaTopicStr ? "SÍ" : "NO");
   
   // Verifica si el mensaje es para actualización OTA
   if (topicStr == otaTopicStr) {
-    Serial.println("✓✓✓ Mensaje OTA detectado, procesando...");
+    Log.println("✓✓✓ Mensaje OTA detectado, procesando...");
     checkOTAUpdate(data.c_str());
     return;
   }
   
   // Verifica si el mensaje contiene una alerta
   if (data.indexOf("ALERT") >= 0) {
-    Serial.println("✓ Mensaje ALERT detectado");
+    Log.println("✓ Mensaje ALERT detectado");
     alert = data; // Si el mensaje contiene la palabra ALERT, se asigna a la variable alert
   } else {
-    Serial.println("⚠ Mensaje recibido pero no es OTA ni ALERT");
+    Log.println("⚠ Mensaje recibido pero no es OTA ni ALERT");
   }
-  Serial.println("*** FIN CALLBACK ***\n");
+  Log.println("*** FIN CALLBACK ***\n");
 }
 
 /**
@@ -532,13 +533,13 @@ void receivedCallback(char* topic, byte* payload, unsigned int length) {
  */
 void testMQTTCallback() {
   if (!client.connected()) {
-    Serial.println("⚠ No se puede probar: cliente MQTT no conectado");
+    Log.println("⚠ No se puede probar: cliente MQTT no conectado");
     return;
   }
   
-  Serial.println("=== TEST MQTT CALLBACK ===");
-  Serial.println("Este test verifica que el callback funciona correctamente");
-  Serial.println("Publicando mensaje de prueba...");
+  Log.println("=== TEST MQTT CALLBACK ===");
+  Log.println("Este test verifica que el callback funciona correctamente");
+  Log.println("Publicando mensaje de prueba...");
   
   // Publicar un mensaje de prueba al topic de entrada (para que el dispositivo lo reciba)
   String testTopic = String(MQTT_TOPIC_SUB);
@@ -546,11 +547,11 @@ void testMQTTCallback() {
   
   bool pubResult = client.publish(testTopic.c_str(), testMessage.c_str());
   if (pubResult) {
-    Serial.println("✓ Mensaje de prueba publicado");
-    Serial.println("Esperando recibirlo en el callback...");
-    Serial.println("(Si el callback funciona, deberías ver '*** CALLBACK MQTT DISPARADO ***' arriba)");
+    Log.println("✓ Mensaje de prueba publicado");
+    Log.println("Esperando recibirlo en el callback...");
+    Log.println("(Si el callback funciona, deberías ver '*** CALLBACK MQTT DISPARADO ***' arriba)");
   } else {
-    Serial.println("✗ Error al publicar mensaje de prueba");
+    Log.println("✗ Error al publicar mensaje de prueba");
   }
   
   // Procesar mensajes varias veces para asegurar recepción
@@ -559,5 +560,5 @@ void testMQTTCallback() {
     delay(100);
   }
   
-  Serial.println("=== FIN TEST ===");
+  Log.println("=== FIN TEST ===");
 }

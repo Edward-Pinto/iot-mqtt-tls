@@ -5,6 +5,7 @@
 static const char* kNamespace = "cred";
 static const char* kWiFiSsidKey = "wifi_ssid";
 static const char* kWiFiPwdKey  = "wifi_pwd";
+static const char* kForceApKey  = "force_ap";
 
 bool saveWiFiCredentials(const String &ssid, const String &password) {
   if (ssid.length() == 0) return false;
@@ -12,13 +13,40 @@ bool saveWiFiCredentials(const String &ssid, const String &password) {
   if (!prefs.begin(kNamespace, false)) return false;
   bool ok = prefs.putString(kWiFiSsidKey, ssid) > 0;
   ok = ok && (prefs.putString(kWiFiPwdKey, password) >= 0);
+  if (ok) {
+    // Si veniamos de un factory reset, guardar credenciales nuevas cancela la
+    // orden de abrir el portal en el proximo arranque.
+    prefs.remove(kForceApKey);
+  }
   prefs.end();
   return ok;
+}
+
+bool requestProvisioning() {
+  Preferences prefs;
+  if (!prefs.begin(kNamespace, false)) return false;
+  bool ok = prefs.putBool(kForceApKey, true);
+  prefs.end();
+  return ok;
+}
+
+bool provisioningRequested() {
+  Preferences prefs;
+  if (!prefs.begin(kNamespace, true)) return false;
+  bool force = prefs.isKey(kForceApKey) && prefs.getBool(kForceApKey, false);
+  prefs.end();
+  return force;
 }
 
 bool loadWiFiCredentials(String &outSsid, String &outPassword) {
   Preferences prefs;
   if (!prefs.begin(kNamespace, true)) return false;
+  // Consultar isKey antes de getString evita el log de error de NVS
+  // ("wifi_ssid NOT_FOUND") en el primer arranque, cuando aun no hay nada.
+  if (!prefs.isKey(kWiFiSsidKey)) {
+    prefs.end();
+    return false;
+  }
   String s = prefs.getString(kWiFiSsidKey, "");
   String p = prefs.getString(kWiFiPwdKey,  "");
   prefs.end();
@@ -40,6 +68,10 @@ bool clearWiFiCredentials() {
 bool hasWiFiCredentials() {
   Preferences prefs;
   if (!prefs.begin(kNamespace, true)) return false;
+  if (!prefs.isKey(kWiFiSsidKey)) {
+    prefs.end();
+    return false;
+  }
   String s = prefs.getString(kWiFiSsidKey, "");
   prefs.end();
   return s.length() > 0;
@@ -60,6 +92,10 @@ bool saveFirmwareVersion(const String &version) {
 bool loadFirmwareVersion(String &outVersion) {
   Preferences prefs;
   if (!prefs.begin(kNamespace, true)) return false;
+  if (!prefs.isKey(kFirmwareVersionKey)) {
+    prefs.end();
+    return false;
+  }
   String v = prefs.getString(kFirmwareVersionKey, "");
   prefs.end();
   if (v.length() == 0) return false;

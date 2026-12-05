@@ -54,7 +54,7 @@
 #define LED_PIN 5                   ///< LED de iluminacion del TCS34725
 #endif
 
-#define MEASURE_INTERVAL 2          ///< Intervalo en segundos de las mediciones
+#define MEASURE_INTERVAL 10         ///< Intervalo en segundos de las mediciones
 #define ALERT_DURATION 60           ///< Duración aproximada en la pantalla de las alertas que se reciban
 
 extern const char* MQTT_TOPIC_PUB; ///< Tópico donde el dispositivo publica: <país>/<estado>/<ciudad>/<id-dispositivo>/<usuario>/out

@@ -24,6 +24,7 @@
 
 #include <WiFi.h>
 #include <libiot.h>
+#include <liblog.h>
 #include <libwifi.h>
 #include <libdisplay.h>
 #include <libota.h>
@@ -40,19 +41,19 @@ time_t hora;      // Timestamp de la hora actual
  * Configura el dispositivo para conectarse a la red WiFi y ajusta parametros IoT
  */
 void setup() {
-  Serial.begin(115200);     // Paso 1. Inicializa el puerto serie
+  Log.begin(115200);     // Paso 1. Inicializa el puerto serie
   delay(1000);              // Espera a que el puerto serie se estabilice
   
   // Imprimir informaci?n del firmware al inicio
   // Usar la versi?n guardada en memoria no vol?til (si existe) o la constante por defecto
   String firmwareVersion = getFirmwareVersion();
-  Serial.println("\n");
-  Serial.println("========================================");
-  Serial.println("  IoT MQTT TLS Device");
-  Serial.print("  Firmware Version: ");
-  Serial.println(firmwareVersion);
-  Serial.println("========================================");
-  Serial.println();
+  Log.println("\n");
+  Log.println("========================================");
+  Log.println("  IoT MQTT TLS Device");
+  Log.print("  Firmware Version: ");
+  Log.println(firmwareVersion);
+  Log.println("========================================");
+  Log.println();
   
   // Factory reset si el botón BOOT (GPIO0) está presionado al arrancar
   pinMode(0, INPUT_PULLUP);
@@ -69,8 +70,9 @@ void setup() {
   delay(1000);              // -- Espera 1 segundo para ver las redes disponibles
   startI2C();               // Paso 3. Abre el bus I2C; antes que la pantalla
   startDisplay();           // Paso 4. Inicializa la pantalla OLED, si la hay
-  // Si no hay credenciales, iniciar modo provisioning (AP)
-  if (!hasWiFiCredentials()) {
+  // Un factory reset pide explicitamente el portal, aunque secrets.cpp tenga
+  // credenciales compiladas: es la unica forma de cambiar de red.
+  if (provisioningRequested()) {
     displayConnecting("Modo Configuracion AP");
     startProvisioningAP();
     return; // el loop manejará el portal
@@ -94,12 +96,12 @@ void setup() {
   hora = time(nullptr);     // Paso 7. La hora de referencia; setupIoT ya la sincronizo
   
   // Mostrar version al finalizar inicializacion (reutilizar variable ya declarada arriba)
-  Serial.println();
-  Serial.println("========================================");
-  Serial.print("Sistema inicializado - Firmware>> ");
-  Serial.println(firmwareVersion);
-  Serial.println("========================================");
-  Serial.println();
+  Log.println();
+  Log.println("========================================");
+  Log.print("Sistema inicializado - Firmware>> ");
+  Log.println(firmwareVersion);
+  Log.println("========================================");
+  Log.println();
 }
 
 // Función loop

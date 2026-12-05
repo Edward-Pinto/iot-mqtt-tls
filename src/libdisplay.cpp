@@ -23,6 +23,7 @@
  */
 
 #include <libdisplay.h>
+#include <liblog.h>
 
 Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, -1); // Pantalla OLED vinculada al dispositivo
 
@@ -48,7 +49,7 @@ bool startDisplay() {
   // si contesta la verdad es el propio bus.
   Wire.beginTransmission(0x3C);
   if (Wire.endTransmission() != 0) {
-    Serial.println(F("No hay pantalla en 0x3C; se sigue sin ella"));
+    Log.println(F("No hay pantalla en 0x3C; se sigue sin ella"));
     pantallaLista = false;
     return false;
   }
@@ -56,7 +57,7 @@ bool startDisplay() {
   // Los dos false finales: sin reinicio por pin y, sobre todo, sin reabrir el
   // bus I2C, que ya quedo abierto en los pines correctos por startI2C().
   if (!display.begin(SSD1306_SWITCHCAPVCC, 0x3C, false, false)) {
-    Serial.println(F("SSD1306: no se pudo reservar el buffer"));
+    Log.println(F("SSD1306: no se pudo reservar el buffer"));
     pantallaLista = false;
     return false;
   }

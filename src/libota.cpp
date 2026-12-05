@@ -23,6 +23,7 @@
  */
 
 #include <libota.h>
+#include <liblog.h>
 #include <libiot.h>
 #include <libstorage.h>
 #include <libdisplay.h>
@@ -45,14 +46,14 @@ static int ultimoPorcentajePintado = -1;
  * Configuración inicial de OTA
  */
 void setupOTA(PubSubClient& client) {
-    Serial.println("--- Configurando OTA ---");
-    Serial.print("OTA_TOPIC definido: ");
-    Serial.println(OTA_TOPIC);
+    Log.println("--- Configurando OTA ---");
+    Log.print("OTA_TOPIC definido: ");
+    Log.println(OTA_TOPIC);
     
     // Inicializa la biblioteca Update
     Update.onProgress([](unsigned int progress, unsigned int total) {
         unsigned int porcentaje = total ? (progress * 100) / total : 0;
-        Serial.printf("Progreso: %u%%\r", porcentaje);
+        Log.printf("Progreso: %u%%\r", porcentaje);
 
         // La pantalla se repinta cada 5 %, no en cada trozo descargado: el bus
         // I2C es lento y dibujar cerca de mil veces alarga la descarga sin que
@@ -66,7 +67,7 @@ void setupOTA(PubSubClient& client) {
     // Suscribe al tópico de OTA
     subscribeToOTATopic(client);
     
-    Serial.println("--- OTA configurado ---");
+    Log.println("--- OTA configurado ---");
 }
 
 /**
@@ -75,26 +76,26 @@ void setupOTA(PubSubClient& client) {
 void subscribeToOTATopic(PubSubClient & client) {
     // Verifica si el cliente MQTT está conectado
     if (!client.connected()) {
-        Serial.println("Cliente MQTT no conectado. No se puede suscribir al tópico OTA.");
+        Log.println("Cliente MQTT no conectado. No se puede suscribir al tópico OTA.");
         return;
     }
     
-    Serial.print("Intentando suscribirse a: '");
-    Serial.print(OTA_TOPIC);
-    Serial.println("'");
+    Log.print("Intentando suscribirse a: '");
+    Log.print(OTA_TOPIC);
+    Log.println("'");
     
     // Suscribe con QoS 1 para asegurar la entrega
     bool result = client.subscribe(OTA_TOPIC, 1);
     if (result) {
-        Serial.println("✓ Suscrito exitosamente al tópico OTA: " + String(OTA_TOPIC));
+        Log.println("✓ Suscrito exitosamente al tópico OTA: " + String(OTA_TOPIC));
         // Procesar mensajes inmediatamente para confirmar suscripción
         client.loop();
         delay(50);
-        Serial.println("✓ Procesamiento de mensajes después de suscripción OTA completado");
+        Log.println("✓ Procesamiento de mensajes después de suscripción OTA completado");
     } else {
-        Serial.println("✗ Error al suscribirse al tópico OTA: " + String(OTA_TOPIC));
-        Serial.print("Estado del cliente: ");
-        Serial.println(client.state());
+        Log.println("✗ Error al suscribirse al tópico OTA: " + String(OTA_TOPIC));
+        Log.print("Estado del cliente: ");
+        Log.println(client.state());
     }
 }
 
@@ -103,18 +104,18 @@ void subscribeToOTATopic(PubSubClient & client) {
  * Procesa el mensaje JSON recibido en el tópico OTA
  */
 void checkOTAUpdate(const char* payload) {
-    Serial.println("Mensaje OTA recibido: " + String(payload));
+    Log.println("Mensaje OTA recibido: " + String(payload));
     String currentVersion = getFirmwareVersion();
-    Serial.print("Versión actual del firmware: ");
-    Serial.println(currentVersion);
+    Log.print("Versión actual del firmware: ");
+    Log.println(currentVersion);
     
     // Parsea el JSON
     StaticJsonDocument<512> doc;
     DeserializationError error = deserializeJson(doc, payload);
     
     if (error) {
-        Serial.print("Error al parsear JSON: ");
-        Serial.println(error.c_str());
+        Log.print("Error al parsear JSON: ");
+        Log.println(error.c_str());
         return;
     }
     
@@ -124,24 +125,24 @@ void checkOTAUpdate(const char* payload) {
         const char* version = doc["version"] | "desconocida";
         
         String currentVersion = getFirmwareVersion();
-        Serial.print("Versión actual: ");
-        Serial.println(currentVersion);
-        Serial.println("Versión anunciada: " + String(version));
+        Log.print("Versión actual: ");
+        Log.println(currentVersion);
+        Log.println("Versión anunciada: " + String(version));
 
         // El aviso se publica retenido, de modo que el broker lo entrega otra
         // vez en cada reconexión. Sin esta comparación el dispositivo volvería
         // a descargar e instalar el mismo binario en cada arranque, en bucle.
         if (strcmp(version, "desconocida") != 0 && currentVersion == String(version)) {
-            Serial.println("Ya está instalada: no se hace nada");
+            Log.println("Ya está instalada: no se hace nada");
             return;
         }
 
-        Serial.println("URL de actualización: " + String(url));
+        Log.println("URL de actualización: " + String(url));
 
         // Lanza tarea OTA con URL y versión
         startOTATask(url, version);
     } else {
-        Serial.println("Mensaje OTA inválido: No contiene URL");
+        Log.println("Mensaje OTA inválido: No contiene URL");
     }
 }
 
@@ -153,7 +154,7 @@ void startOTATask(const char* url, const char* version) {
     // Crear estructura con datos para la tarea
     OTAData* otaData = (OTAData*)malloc(sizeof(OTAData));
     if (otaData == NULL) {
-        Serial.println("Error: No se pudo asignar memoria para OTA");
+        Log.println("Error: No se pudo asignar memoria para OTA");
         return;
     }
     
@@ -166,7 +167,7 @@ void startOTATask(const char* url, const char* version) {
     otaData->version = (char*)malloc(versionLen);
     
     if (otaData->url == NULL || otaData->version == NULL) {
-        Serial.println("Error: No se pudo asignar memoria para strings OTA");
+        Log.println("Error: No se pudo asignar memoria para strings OTA");
         free(otaData->url);
         free(otaData->version);
         free(otaData);
@@ -216,14 +217,14 @@ void performOTAUpdateTask(void* parameter) {
     const char* url = otaData->url;
     const char* version = otaData->version;
 
-    Serial.println("Iniciando actualización OTA desde: " + String(url));
-    Serial.println("Nueva versión: " + String(version));
+    Log.println("Iniciando actualización OTA desde: " + String(url));
+    Log.println("Nueva versión: " + String(version));
 
     // Se exige HTTPS. Una actualizacion por HTTP la puede cambiar cualquiera
     // que este en el camino, y lo que se graba aqui es el programa entero: no
     // hay nada mas grave que el dispositivo pueda aceptar de un desconocido.
     if (strncmp(url, "https://", 8) != 0) {
-        Serial.println("La dirección del firmware no es HTTPS; se descarta");
+        Log.println("La dirección del firmware no es HTTPS; se descarta");
         liberarDatosOTA(otaData);
         vTaskDelete(NULL);
         return;
@@ -237,7 +238,7 @@ void performOTAUpdateTask(void* parameter) {
 
     HTTPClient http;
     if (!http.begin(cliente, url)) {
-        Serial.println("No se pudo abrir la conexión con el almacenamiento");
+        Log.println("No se pudo abrir la conexión con el almacenamiento");
         liberarDatosOTA(otaData);
         vTaskDelete(NULL);
         return;
@@ -248,7 +249,7 @@ void performOTAUpdateTask(void* parameter) {
     if (httpCode != HTTP_CODE_OK) {
         // Un 403 aquí suele significar que el objeto no es legible; un -1, que
         // la comprobación del certificado falló.
-        Serial.printf("Error HTTP: %d\n", httpCode);
+        Log.printf("Error HTTP: %d\n", httpCode);
         http.end();
         liberarDatosOTA(otaData);
         vTaskDelete(NULL);
@@ -262,13 +263,13 @@ void performOTAUpdateTask(void* parameter) {
     int contentLength = http.getSize();
     bool tamanoConocido = contentLength > 0;
     if (tamanoConocido) {
-        Serial.printf("Tamaño del firmware: %d bytes\n", contentLength);
+        Log.printf("Tamaño del firmware: %d bytes\n", contentLength);
     } else {
-        Serial.println("El servidor no anuncia el tamaño; se descarga hasta que cierre");
+        Log.println("El servidor no anuncia el tamaño; se descarga hasta que cierre");
     }
 
     if (!Update.begin(tamanoConocido ? (size_t)contentLength : UPDATE_SIZE_UNKNOWN)) {
-        Serial.println("No hay espacio suficiente para la actualización");
+        Log.println("No hay espacio suficiente para la actualización");
         http.end();
         liberarDatosOTA(otaData);
         vTaskDelete(NULL);
@@ -294,7 +295,7 @@ void performOTAUpdateTask(void* parameter) {
             size_t leidos = stream->readBytes(buff, aLeer);
 
             if (Update.write(buff, leidos) != leidos) {
-                Serial.println("Error al escribir en la memoria flash");
+                Log.println("Error al escribir en la memoria flash");
                 Update.abort();
                 http.end();
                 liberarDatosOTA(otaData);
@@ -307,7 +308,7 @@ void performOTAUpdateTask(void* parameter) {
             // Sin este tope, un enlace que se corta a media descarga dejaba la
             // tarea dando vueltas para siempre, con la particion a medio
             // escribir y sin que nadie se enterara.
-            Serial.printf("La descarga se quedó sin datos tras %lu s; se aborta\n",
+            Log.printf("La descarga se quedó sin datos tras %lu s; se aborta\n",
                           OTA_ESPERA_MAXIMA_MS / 1000);
             Update.abort();
             http.end();
@@ -321,16 +322,16 @@ void performOTAUpdateTask(void* parameter) {
     // Con el tamaño conocido se exige que no falte nada; sin él, se da por
     // terminada la descarga cuando el servidor cierra.
     if (Update.end(!tamanoConocido)) {
-        Serial.printf("Actualización completada correctamente (%u bytes)\n",
+        Log.printf("Actualización completada correctamente (%u bytes)\n",
                       (unsigned)written);
 
         // Guardar la nueva versión en memoria no volátil antes de reiniciar
-        Serial.print("Guardando nueva versión en memoria no volátil: ");
-        Serial.println(version);
+        Log.print("Guardando nueva versión en memoria no volátil: ");
+        Log.println(version);
         if (saveFirmwareVersion(String(version))) {
-            Serial.println("Versión guardada correctamente");
+            Log.println("Versión guardada correctamente");
         } else {
-            Serial.println("Error al guardar la versión (continuando igualmente)");
+            Log.println("Error al guardar la versión (continuando igualmente)");
         }
 
         http.end();
@@ -338,7 +339,7 @@ void performOTAUpdateTask(void* parameter) {
         delay(1000);
         ESP.restart();
     } else {
-        Serial.println("Error al finalizar la actualización: " + String(Update.errorString()));
+        Log.println("Error al finalizar la actualización: " + String(Update.errorString()));
         http.end();
         liberarDatosOTA(otaData);
         vTaskDelete(NULL);

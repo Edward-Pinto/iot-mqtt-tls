@@ -23,13 +23,20 @@ cd iot-mqtt-tls
 Crea el archivo `.env` en la raíz del proyecto:
 
 ```ini
-COUNTRY=colombia
-STATE=valle
-CITY=tulua
-MQTT_SERVER=mqtt.tu-dominio.com
+COUNTRY=univ
+STATE=edificio1
+CITY=piso1
+MQTT_SERVER=bananin.ddns.net
 MQTT_PORT=8883
-MQTT_USER=miuser
-MQTT_PASSWORD=supersecreto
+
+# Identidad del dispositivo
+MQTT_USER=sensor_01
+MQTT_PASSWORD=<clave_del_dispositivo>
+
+# Identidad del backend para el aviso OTA (solo CI)
+OTA_MQTT_USER=backend_univ
+OTA_MQTT_PASSWORD=<clave_del_backend>
+
 WIFI_SSID=MiWiFiInicial
 WIFI_PASSWORD=MiPassInicial
 ```
@@ -37,17 +44,21 @@ WIFI_PASSWORD=MiPassInicial
 ### 2. Compilar y subir al ESP32
 
 ```bash
-# Opción recomendada
-python scripts/build_with_env.py upload
-
-# Opción manual
-set -a && source .env && set +a
 pio run -t upload
 ```
 
-### 3. Configurar Wi‑Fi (primera vez)
+`scripts/add_env_defines.py` carga el `.env` automáticamente al compilar, así
+que funciona igual desde la terminal o con el botón Upload de VS Code. Una
+variable exportada en el entorno (por ejemplo un secret de CI) tiene prioridad
+sobre el `.env`. También vale `python scripts/build_with_env.py upload`.
 
-El dispositivo crea un AP `ESP32-Setup-XXXXXX`. Conéctate y abre `http://192.168.4.1`. Ingresa SSID y contraseña — las credenciales se guardan en NVS y persisten tras OTA.
+### 3. Configurar Wi‑Fi
+
+En el primer arranque el dispositivo usa `WIFI_SSID`/`WIFI_PASSWORD` del `.env`
+y, si conecta, las guarda en NVS para los siguientes arranques. Solo si no hay
+credenciales o no logra conectar crea el AP `ESP32-Setup-XXXXXX`; conéctate y
+abre `http://192.168.4.1` para configurarlo. Las credenciales del portal también
+se guardan en NVS y persisten tras OTA.
 
 Para reconfigurar: mantén presionado **BOOT (GPIO0)** durante 3+ segundos al encender.
 
@@ -129,11 +140,15 @@ Para que el OTA deploy funcione, configura estos secrets en tu repo → Settings
 |---|---|
 | `MQTT_SERVER` | Host del broker MQTT |
 | `MQTT_PORT` | Puerto (normalmente 8883) |
-| `MQTT_USER` / `MQTT_PASSWORD` | Credenciales MQTT |
+| `MQTT_USER` / `MQTT_PASSWORD` | Credenciales del **dispositivo** (se compilan en el firmware) |
+| `OTA_MQTT_USER` / `OTA_MQTT_PASSWORD` | Credenciales del **backend** que publica el aviso OTA (p. ej. `backend_univ`); no se compilan en el firmware |
 | `WIFI_SSID` / `WIFI_PASSWORD` | Red WiFi de producción |
 | `COUNTRY` / `STATE` / `CITY` | Tres primeros niveles del tópico MQTT |
 | `S3_BUCKET_NAME` | Bucket S3 para el firmware. Sin él, los dos pasos de publicación se omiten y la compilación termina en verde |
 | `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` / `AWS_REGION` | Credenciales AWS |
+
+Detalle completo de cada identidad, ACL y diagnóstico en
+[SECRETS_SETUP.md](SECRETS_SETUP.md).
 
 ### Runner self-hosted (hardware tests en CI)
 
@@ -163,7 +178,7 @@ git tag v1.2.0
 git push origin v1.2.0
 ```
 
-GitHub Actions compilará el firmware, lo subirá a S3 como `firmware_v1.2.0.bin` y publicará el mensaje MQTT al tópico OTA (`flota/esp32-s3/ota`). Los dispositivos suscritos actualizarán automáticamente.
+GitHub Actions compilará el firmware, lo subirá a S3 como `firmware_v1.2.0.bin` y publicará el mensaje MQTT al canal `in` del dispositivo (`univ/edificio1/piso1/lab1/sensor_01/in`). Los dispositivos suscritos actualizarán automáticamente.
 
 ---
 
@@ -198,7 +213,7 @@ GitHub Actions compilará el firmware, lo subirá a S3 como `firmware_v1.2.0.bin
 |---|---|
 | Portal no abre | Escribe manualmente `http://192.168.4.1` y desactiva datos móviles |
 | No aparece el AP | Apaga/enciende o mantén BOOT 3+ s al encender |
-| `pio run` falla con `MQTT_PORT` vacío | Carga el `.env` antes: `set -a && source .env && set +a` |
+| El firmware usa los valores por defecto de `secrets.cpp` | Revisa que exista `.env` en la raíz; `add_env_defines.py` lo carga solo y avisa qué variables faltan |
 | OTA no llega | Verifica los Secrets de GitHub y que el dispositivo esté suscrito al tópico OTA |
 | Runner offline | El pipeline continúa — hardware tests tienen `continue-on-error: true` |
 
