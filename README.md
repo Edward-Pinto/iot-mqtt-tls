@@ -1,6 +1,6 @@
 # IoT MQTT TLS (ESP32)
 
-# Version v1.5.4
+# Version v1.6.1
 
 Proyecto base para ESP32 con MQTT seguro (TLS), provisión Wi‑Fi por portal AP, actualizaciones OTA vía GitHub Actions e infraestructura completa de testing con PlatformIO y Unity.
 
