@@ -40,13 +40,13 @@
 // NOTA: Estas macros se definen desde el script add_env_defines.py usando variables del .env
 // Si no están definidas, se usan valores por defecto
 #ifndef COUNTRY
-#define COUNTRY "colombia"                        ///< País (definir vía .env)
+#define COUNTRY "univ"                        ///< País (definir vía .env)
 #endif
 #ifndef STATE
-#define STATE "valle"                           ///< Estado/Departamento (definir vía .env)
+#define STATE "edificio1"                           ///< Estado/Departamento (definir vía .env)
 #endif
 #ifndef CITY
-#define CITY "tulua"                            ///< Ciudad (definir vía .env)
+#define CITY "piso1"                            ///< Ciudad (definir vía .env)
 #endif
 // MQTT_SERVER se define desde add_env_defines.py
 // Si no está definido, usar valor por defecto vacío
