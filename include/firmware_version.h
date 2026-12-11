@@ -5,5 +5,5 @@
 // - CI: scripts/add_env_defines.py inyecta FIRMWARE_VERSION desde el entorno
 //   (el workflow lo define con el tag vX.Y.Z o como dev-YYYY-MM-DD_HH-MM).
 #ifndef FIRMWARE_VERSION
-#define FIRMWARE_VERSION "v1.4.5"
+#define FIRMWARE_VERSION "v1.4.6"
 #endif

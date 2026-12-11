@@ -105,13 +105,18 @@ bool loadFirmwareVersion(String &outVersion) {
 }
 
 String getFirmwareVersion() {
-  String version;
-  if (loadFirmwareVersion(version)) {
-    return version;
+  // La version que de verdad esta corriendo es la que se compilo en ESTE
+  // binario. La copia en NVS solo se actualizaba al terminar una OTA, asi que
+  // al grabar por USB se quedaba con la version vieja y la placa anunciaba una
+  // version que no era la suya (por ejemplo v1.4.1 con un binario v1.4.5). Eso
+  // ademas rompia la comparacion de OTA, que usa este valor.
+  //
+  // Se devuelve siempre la constante compilada y se sincroniza la NVS por si
+  // algun lector antiguo todavia la consulta.
+  const String compilada = String(FIRMWARE_VERSION);
+  String guardada;
+  if (!loadFirmwareVersion(guardada) || guardada != compilada) {
+    saveFirmwareVersion(compilada);
   }
-  // Si no hay versi?n guardada, retornar la constante por defecto
-  // y guardarla para futuras referencias
-  String defaultVersion = String(FIRMWARE_VERSION);
-  saveFirmwareVersion(defaultVersion); // Guardar versi?n inicial
-  return defaultVersion;
+  return compilada;
 }
