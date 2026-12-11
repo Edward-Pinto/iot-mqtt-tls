@@ -51,24 +51,24 @@
 // MQTT_SERVER se define desde add_env_defines.py
 // Si no está definido, usar valor por defecto vacío
 #ifndef MQTT_SERVER
-#define MQTT_SERVER ""
+#define MQTT_SERVER "bananin.ddns.net"
 #endif
 #ifndef MQTT_PORT
 #define MQTT_PORT 8883                            ///< Puerto seguro (TLS)
 #endif
 #ifndef MQTT_USER
-#define MQTT_USER "alvaro"                        ///< Usuario MQTT (definir vía .env)
+#define MQTT_USER "sensor_01"                        ///< Usuario MQTT (definir vía .env)
 #endif
 #ifndef MQTT_PASSWORD
-#define MQTT_PASSWORD "supersecreto"              ///< Contraseña MQTT (definir vía .env)
+#define MQTT_PASSWORD "Sensor012026Lab"              ///< Contraseña MQTT (definir vía .env)
 #endif
 
 // Variables de configuración de la red WiFi
 #ifndef WIFI_SSID
-#define WIFI_SSID "MI_RED_WIFI"                ///< SSID por defecto; usar aprovisionamiento
+#define WIFI_SSID "univalle"                ///< SSID por defecto; usar aprovisionamiento
 #endif
 #ifndef WIFI_PASSWORD
-#define WIFI_PASSWORD "a1b2c3d4"                  ///< Password por defecto; usar aprovisionamiento
+#define WIFI_PASSWORD "Univalle"                  ///< Password por defecto; usar aprovisionamiento
 #endif
 
 // Alias para compatibilidad con el código existente
