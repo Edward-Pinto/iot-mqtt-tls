@@ -1,6 +1,7 @@
 #include <Arduino.h>
 #include <Preferences.h>
 #include <libstorage.h>
+#include "firmware_version.h"
 
 static const char* kNamespace = "cred";
 static const char* kWiFiSsidKey = "wifi_ssid";
@@ -110,13 +111,7 @@ String getFirmwareVersion() {
   }
   // Si no hay versi?n guardada, retornar la constante por defecto
   // y guardarla para futuras referencias
-  #ifndef FIRMWARE_VERSION
-    String defaultVersion = "v1.1.1";
-    saveFirmwareVersion(defaultVersion); // Guardar versi?n inicial
-    return defaultVersion;
-  #else
-    String defaultVersion = String(FIRMWARE_VERSION);
-    saveFirmwareVersion(defaultVersion); // Guardar versi?n inicial
-    return defaultVersion;
-  #endif
+  String defaultVersion = String(FIRMWARE_VERSION);
+  saveFirmwareVersion(defaultVersion); // Guardar versi?n inicial
+  return defaultVersion;
 }

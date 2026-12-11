@@ -206,9 +206,9 @@ jobs:
           pip install 'paho-mqtt==2.2.0'
           python3 scripts/avisar_ota.py
         env:
-          # Debe ser identico a OTA_TOPIC de libota.h: el ESP32 escucha su
-          # propio canal "in" (univ/<edificio>/<piso>/<lab>/<usuario>/in).
-          DEVICE_TOPIC: univ/edificio1/piso1/lab1/sensor_01/in
+          # Debe ser identico al topic "in" real del dispositivo (MQTT_TOPIC_SUB):
+          # univ/<edificio>/<piso>/<MAC>/<usuario>/in. Ajustar al ID/MAC de la placa.
+          DEVICE_TOPIC: univ/edificio1/piso1/ESP32-14C19F3A5994/sensor_01/in
           MQTT_SERVER: ${{ secrets.MQTT_SERVER }}
           MQTT_PORT: ${{ secrets.MQTT_PORT }}
           # El aviso no se publica con la identidad del dispositivo. En este

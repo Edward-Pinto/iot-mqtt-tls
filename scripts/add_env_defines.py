@@ -35,6 +35,7 @@ OPCIONALES = {
     "MQ135_PIN": "numero",  # salida analogica del MQ-135
     "LED_PIN": "numero",    # LED de iluminacion del TCS34725
     "OTA_MODEL": "texto",   # modelo de placa en el canal flota/<modelo>/ota
+    "FIRMWARE_VERSION": "texto",  # version inyectada por CI (tag vX.Y.Z / dev-*)
 }
 
 

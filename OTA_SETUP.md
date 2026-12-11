@@ -1,9 +1,10 @@
 ## Cómo disparar una actualización OTA desde GitHub
 
-Estas instrucciones envían una OTA a los dispositivos suscritos al canal
-`univ/edificio1/piso1/lab1/sensor_01/in` cuando publicas un tag de versión.
-Ese canal está definido en `src/libota.h` y debe coincidir con el `DEVICE_TOPIC`
-de los workflows.
+Estas instrucciones envían una OTA al dispositivo suscrito a su canal `in` real
+(`MQTT_TOPIC_SUB`, con forma `univ/<edificio>/<piso>/<MAC>/<usuario>/in`) cuando
+publicas un tag de versión. En `src/libota.h` `OTA_TOPIC` apunta a
+`MQTT_TOPIC_SUB`; el `DEVICE_TOPIC` de los workflows debe coincidir con ese
+tópico (para esta placa: `univ/edificio1/piso1/ESP32-14C19F3A5994/sensor_01/in`).
 
 ### Requisitos previos
 
@@ -76,6 +77,7 @@ git push origin v1.2.0
     `flujo-de-trabajo-ota`.
   - `not_authorized`: autenticó pero el topic no está permitido por ACL.
   - `MQTT_SERVER`/`MQTT_PORT` accesibles desde GitHub Actions y TLS en 8883.
-  - El dispositivo conectado al broker y suscrito a `univ/edificio1/piso1/lab1/sensor_01/in`.
+  - El dispositivo conectado al broker y suscrito a su canal `in` real
+    (`univ/<edificio>/<piso>/<MAC>/<usuario>/in`).
   - Que el binario sea accesible en S3 (bucket/region correctos).
-  - Que `DEVICE_TOPIC` en los workflows coincida con `OTA_TOPIC` de `src/libota.h`.
+  - Que `DEVICE_TOPIC` en los workflows coincida con `OTA_TOPIC` (`MQTT_TOPIC_SUB`) de `src/libota.h`.

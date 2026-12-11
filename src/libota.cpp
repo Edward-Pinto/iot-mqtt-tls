@@ -29,11 +29,7 @@
 #include <libdisplay.h>
 #include <cstring>
 #include <cstdlib>
-
-// Versión del firmware (debe coincidir con main.cpp)
-#ifndef FIRMWARE_VERSION
-#define FIRMWARE_VERSION "v1.4.1"
-#endif
+#include "firmware_version.h"
 
 // Version que se esta instalando y ultimo porcentaje que se pinto en la
 // pantalla. Viven aqui porque el aviso de progreso de la biblioteca Update

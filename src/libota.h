@@ -33,23 +33,13 @@
 #include <Update.h>
 #include <ArduinoJson.h>
 #include <PubSubClient.h>
+#include <libiot.h>
 
 // Constantes para OTA
-// El aviso de OTA viaja por el canal "in" del propio dispositivo, el único
+// El aviso de OTA viaja por el canal "in" real del dispositivo
+// (MQTT_TOPIC_SUB = COUNTRY/STATE/CITY/<MAC>/<MQTT_USER>/in), que es el único
 // donde la ACL del broker deja suscribirse al usuario del ESP32.
-#ifndef OTA_EDIFICIO
-#define OTA_EDIFICIO "edificio1"
-#endif
-#ifndef OTA_PISO
-#define OTA_PISO "piso1"
-#endif
-#ifndef OTA_LAB
-#define OTA_LAB "lab1"
-#endif
-#ifndef OTA_DEVICE
-#define OTA_DEVICE "sensor_01"   // debe ser idéntico a MQTT_USER
-#endif
-#define OTA_TOPIC "univ/" OTA_EDIFICIO "/" OTA_PISO "/" OTA_LAB "/" OTA_DEVICE "/in"
+#define OTA_TOPIC MQTT_TOPIC_SUB
 #define OTA_BUFFER_SIZE 4096                 // Tamaño del buffer para descargar firmware
 
 // Tiempo maximo sin recibir un solo byte antes de dar la descarga por perdida.

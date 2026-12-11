@@ -30,9 +30,7 @@
 #include <libota.h>
 #include <libstorage.h>
 #include <libprovision.h>
-
-// Versi?n del firmware
-#define FIRMWARE_VERSION "v1.4.1"
+#include "firmware_version.h"
 
 SensorData data;  // Estructura para la medición del TCS34725 y del MQ-135
 time_t hora;      // Timestamp de la hora actual
