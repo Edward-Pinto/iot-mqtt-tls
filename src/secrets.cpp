@@ -78,19 +78,15 @@
 // Certificados raíz de las autoridades en las que confía el dispositivo.
 //
 // Son dos, porque el dispositivo habla con dos servicios firmados por
-// autoridades distintas: el broker MQTT, con un certificado de Let's Encrypt
-// (ISRG Root X1), y el almacén de firmware en S3, con uno de Amazon
-// (Amazon Root CA 1). Con una sola, el arranque funciona y la actualización
-// remota falla mucho más tarde con un -9984 que no dice de quién se desconfía.
-//
-// setCACert() admite varios certificados concatenados y prueba con todos, de
-// modo que basta pegarlos uno tras otro. Las dos son autofirmadas, que es el
-// requisito para servir de ancla de confianza.
+// autoridades distintas: el broker MQTT usa root_ca (Let's Encrypt, ISRG Root
+// X1) y la descarga OTA desde S3 usa s3_root_ca (Amazon Trust Services:
+// Amazon Root CA 1 y Starfield Services Root CA G2). Van por separado para que
+// cada conexión confíe solo en la autoridad que le corresponde. Todas son
+// autofirmadas, que es el requisito para servir de ancla de confianza.
 //
 // Si ROOT_CA está en el entorno al compilar, scripts/add_env_defines.py escribe
 // include/root_ca_env.h con ese valor y define la marca de abajo, sustituyendo
-// a las dos de aquí. Eso hace falta solo para un broker o un almacén firmados
-// por otra autoridad.
+// a root_ca. Eso hace falta solo para un broker firmado por otra autoridad.
 #ifdef ROOT_CA_DESDE_ENTORNO
 #include "root_ca_env.h"
 #endif
@@ -126,8 +122,13 @@
 "4RgqsahDYVvTH9w7jXbyLeiNdd8XM2w9U/t7y0Ff/9yi0GE44Za4rF2LN9d11TPA\n" \
 "mRGunUHBcnWEvgJBQl9nJEiU0Zsnvgc/ubhPgXRR4Xq37Z0j4r7g1SgEEzwxA57d\n" \
 "emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=\n" \
-"-----END CERTIFICATE-----\n" \
-"-----BEGIN CERTIFICATE-----\n" \
+"-----END CERTIFICATE-----\n"                    ///< ISRG Root X1 (broker)
+#endif
+
+// Amazon Root CA 1 y Starfield Services Root CA G2: anclas de confianza del
+// almacén de firmware en S3. S3 puede encadenar a cualquiera de las dos.
+#ifndef S3_ROOT_CA
+#define S3_ROOT_CA "-----BEGIN CERTIFICATE-----\n" \
 "MIIDQTCCAimgAwIBAgITBmyfz5m/jAo54vB4ikPmljZbyjANBgkqhkiG9w0BAQsF\n" \
 "ADA5MQswCQYDVQQGEwJVUzEPMA0GA1UEChMGQW1hem9uMRkwFwYDVQQDExBBbWF6\n" \
 "b24gUm9vdCBDQSAxMB4XDTE1MDUyNjAwMDAwMFoXDTM4MDExNzAwMDAwMFowOTEL\n" \
@@ -146,7 +147,31 @@
 "o/ufQJVtMVT8QtPHRh8jrdkPSHCa2XV4cdFyQzR1bldZwgJcJmApzyMZFo6IQ6XU\n" \
 "5MsI+yMRQ+hDKXJioaldXgjUkK642M4UwtBV8ob2xJNDd2ZhwLnoQdeXeGADbkpy\n" \
 "rqXRfboQnoZsG4q5WTP468SQvvG5\n" \
-"-----END CERTIFICATE-----"                     ///< ISRG Root X1 (broker) y Amazon Root CA 1 (S3)
+"-----END CERTIFICATE-----\n" \
+"-----BEGIN CERTIFICATE-----\n" \
+"MIID7zCCAtegAwIBAgIBADANBgkqhkiG9w0BAQsFADCBmDELMAkGA1UEBhMCVVMx\n" \
+"EDAOBgNVBAgTB0FyaXpvbmExEzARBgNVBAcTClNjb3R0c2RhbGUxJTAjBgNVBAoT\n" \
+"HFN0YXJmaWVsZCBUZWNobm9sb2dpZXMsIEluYy4xOzA5BgNVBAMTMlN0YXJmaWVs\n" \
+"ZCBTZXJ2aWNlcyBSb290IENlcnRpZmljYXRlIEF1dGhvcml0eSAtIEcyMB4XDTA5\n" \
+"MDkwMTAwMDAwMFoXDTM3MTIzMTIzNTk1OVowgZgxCzAJBgNVBAYTAlVTMRAwDgYD\n" \
+"VQQIEwdBcml6b25hMRMwEQYDVQQHEwpTY290dHNkYWxlMSUwIwYDVQQKExxTdGFy\n" \
+"ZmllbGQgVGVjaG5vbG9naWVzLCBJbmMuMTswOQYDVQQDEzJTdGFyZmllbGQgU2Vy\n" \
+"dmljZXMgUm9vdCBDZXJ0aWZpY2F0ZSBBdXRob3JpdHkgLSBHMjCCASIwDQYJKoZI\n" \
+"hvcNAQEBBQADggEPADCCAQoCggEBANUMOsQq+U7i9b4Zl1+OiFOxHz/Lz58gE20p\n" \
+"OsgPfTz3a3Y4Y9k2YKibXlwAgLIvWX/2h/klQ4bnaRtSmpDhcePYLQ1Ob/bISdm2\n" \
+"8xpWriu2dBTrz/sm4xq6HZYuajtYlIlHVv8loJNwU4PahHQUw2eeBGg6345AWh1K\n" \
+"Ts9DkTvnVtYAcMtS7nt9rjrnvDH5RfbCYM8TWQIrgMw0R9+53pBlbQLPLJGmpufe\n" \
+"hRhJfGZOozptqbXuNC66DQO4M99H67FrjSXZm86B0UVGMpZwh94CDklDhbZsc7tk\n" \
+"6mFBrMnUVN+HL8cisibMn1lUaJ/8viovxFUcdUBgF4UCVTmLfwUCAwEAAaNCMEAw\n" \
+"DwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAQYwHQYDVR0OBBYEFJxfAN+q\n" \
+"AdcwKziIorhtSpzyEZGDMA0GCSqGSIb3DQEBCwUAA4IBAQBLNqaEd2ndOxmfZyMI\n" \
+"bw5hyf2E3F/YNoHN2BtBLZ9g3ccaaNnRbobhiCPPE95Dz+I0swSdHynVv/heyNXB\n" \
+"ve6SbzJ08pGCL72CQnqtKrcgfU28elUSwhXqvfdqlS5sdJ/PHLTyxQGjhdByPq1z\n" \
+"qwubdQxtRbeOlKyWN7Wg0I8VRw7j6IPdj/3vQQF3zCepYoUz8jcI73HPdwbeyBkd\n" \
+"iEDPfUYd/x7H4c7/I9vG+o1VTqkC50cRRj70/b17KSa7qWFiNyi2LSr2EIZkyXCn\n" \
+"0q23KXB56jzaYyWf/Wi3MOxw+3WKt21gZ7IeyLnp2KhvAotnDU0mV3HaIPzBSlCN\n" \
+"sSi6\n" \
+"-----END CERTIFICATE-----\n"       ///< Amazon Root CA 1 + Starfield G2 (S3)
 #endif
 
 #ifdef ROOT_CA_DESDE_ENTORNO
@@ -154,6 +179,11 @@ const char* root_ca = ROOT_CA_ENV;   // el del entorno, desde la cabecera genera
 #else
 const char* root_ca = ROOT_CA;       // el de Let's Encrypt, aquí arriba
 #endif
+
+// Raíz de Amazon Trust Services: la usa la descarga OTA desde S3.
+// Incluye Amazon Root CA 1 y Starfield Services Root CA G2.
+// El broker sigue usando root_ca (Let's Encrypt).
+const char* s3_root_ca = S3_ROOT_CA;
 
 /*********** Fin de parametros configurables por el usuario ***********/
 

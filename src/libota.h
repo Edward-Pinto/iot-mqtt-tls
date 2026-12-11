@@ -54,9 +54,9 @@ struct OTAData {
 };
 
 // Funciones para OTA
-void setupOTA(PubSubClient & client);                            // Configuración inicial de OTA
-void checkOTAUpdate(const char* payload);   // Verifica si hay actualizaciones disponibles
+void setupOTA();                            // Configura el manejador de progreso; la suscripción la hace reconnect()
+void checkOTAUpdate(const char* payload);   // Valida el aviso y deja la OTA en cola
+void processPendingOTA();                   // Arranca la OTA encolada (se llama desde loop())
 void performOTAUpdateTask(void* parameter); // Función que ejecuta la OTA (en otro hilo)
-void subscribeToOTATopic(PubSubClient & client);                 // Suscribe al tópico de OTA
-void startOTATask(const char* url, const char* version); // Lanza la tarea OTA en otro núcleo
+bool startOTATask(const char* url, const char* version); // Lanza la tarea OTA en otro núcleo
 #endif /* LIBOTA_H */

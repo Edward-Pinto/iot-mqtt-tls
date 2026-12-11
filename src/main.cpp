@@ -110,6 +110,7 @@ void loop() {
   }
   checkWiFi();                                                   // Paso 1. Verifica la conexión a la red WiFi y si no está conectado, intenta reconectar
   checkMQTT();                                                   // Paso 2. Verifica la conexión al servidor MQTT y si no está conectado, intenta reconectar
+  processPendingOTA();                                           // Paso 2b. Si el callback dejó una OTA en cola, la arranca aquí
   String message = checkAlert();                                 // Paso 3. Verifica si hay alertas y las retorna en caso de haberlas
   if(measure(&data)){                                            // Paso 4. Realiza una medición de color y gas
     displayLoop(message, hora, data.r, data.g, data.b, data.mqRatio); // Paso 5. Muestra en la pantalla el mensaje y las medidas

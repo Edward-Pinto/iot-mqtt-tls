@@ -283,11 +283,7 @@ void reconnect() {
       client.loop();
       delay(100); // Dar tiempo para procesar
       
-      setupOTA(client); //Configura la funcionalidad OTA
-      
-      // Procesar mensajes nuevamente después de suscribirse a OTA
-      client.loop();
-      delay(100);
+      setupOTA(); //Configura la funcionalidad OTA (la suscripción ya la hizo reconnect)
       
       Log.println("==========================");
       Log.println("Listo para recibir mensajes MQTT");

@@ -29,6 +29,7 @@
 #include <libdisplay.h>
 #include <cstring>
 #include <cstdlib>
+#include <esp_ota_ops.h>
 #include "firmware_version.h"
 
 // Version que se esta instalando y ultimo porcentaje que se pinto en la
@@ -37,11 +38,26 @@
 static String versionEnCurso = "";
 static int ultimoPorcentajePintado = -1;
 
+// Una sola OTA a la vez. El callback solo deja la orden; el bucle principal la
+// arranca. Sin este guard, un aviso retenido repetido (o un duplicado de QoS 1)
+// lanzaba dos tareas que compartian la instancia global de Update y corrompian
+// la imagen a medio escribir.
+static bool otaPendiente = false;
+static volatile bool otaEnCurso = false;
+static String otaUrlPendiente = "";
+static String otaVersionPendiente = "";
+
 
 /**
  * Configuración inicial de OTA
  */
-void setupOTA(PubSubClient& client) {
+void setupOTA() {
+    // reconnect() llama aquí en cada reconexión; el manejador de progreso se
+    // registra una sola vez y no se toca si ya hay una OTA en marcha.
+    static bool configurado = false;
+    if (configurado) return;
+    configurado = true;
+
     Log.println("--- Configurando OTA ---");
     Log.print("OTA_TOPIC definido: ");
     Log.println(OTA_TOPIC);
@@ -60,53 +76,43 @@ void setupOTA(PubSubClient& client) {
         }
     });
     
-    // Suscribe al tópico de OTA
-    subscribeToOTATopic(client);
+    // No se vuelve a suscribir aqui: reconnect() ya se suscribio a
+    // MQTT_TOPIC_SUB (que es OTA_TOPIC). Suscribirse dos veces al mismo topico
+    // hacia que un aviso retenido se entregara duplicado.
     
     Log.println("--- OTA configurado ---");
 }
 
 /**
- * Suscribe al tópico de OTA
- */
-void subscribeToOTATopic(PubSubClient & client) {
-    // Verifica si el cliente MQTT está conectado
-    if (!client.connected()) {
-        Log.println("Cliente MQTT no conectado. No se puede suscribir al tópico OTA.");
-        return;
-    }
-    
-    Log.print("Intentando suscribirse a: '");
-    Log.print(OTA_TOPIC);
-    Log.println("'");
-    
-    // Suscribe con QoS 1 para asegurar la entrega
-    bool result = client.subscribe(OTA_TOPIC, 1);
-    if (result) {
-        Log.println("✓ Suscrito exitosamente al tópico OTA: " + String(OTA_TOPIC));
-        // Procesar mensajes inmediatamente para confirmar suscripción
-        client.loop();
-        delay(50);
-        Log.println("✓ Procesamiento de mensajes después de suscripción OTA completado");
-    } else {
-        Log.println("✗ Error al suscribirse al tópico OTA: " + String(OTA_TOPIC));
-        Log.print("Estado del cliente: ");
-        Log.println(client.state());
-    }
-}
-
-/**
- * Verifica si hay actualizaciones disponibles
- * Procesa el mensaje JSON recibido en el tópico OTA
+ * Verifica si hay actualizaciones disponibles y deja la orden en cola.
+ *
+ * Se llama desde el callback MQTT, que corre en el bucle principal. Aquí solo
+ * se valida y se guarda la orden: la descarga la arranca processPendingOTA()
+ * desde loop(), de modo que el callback no se queda trabajando y dos avisos no
+ * pueden solaparse.
  */
 void checkOTAUpdate(const char* payload) {
+    if (payload == nullptr || payload[0] == '\0') {
+        Log.println("Aviso OTA vacío (mensaje retenido borrado); se ignora");
+        return;
+    }
+
     Log.println("Mensaje OTA recibido: " + String(payload));
+
+    // Si ya hay una orden en cola o una descarga en marcha, este aviso es un
+    // duplicado (retenido reenviado o QoS 1 repetido): no se encola otra vez.
+    if (otaPendiente || otaEnCurso) {
+        Log.println("Ya hay una OTA pendiente o en curso; se ignora el duplicado");
+        return;
+    }
+
     String currentVersion = getFirmwareVersion();
     Log.print("Versión actual del firmware: ");
     Log.println(currentVersion);
     
-    // Parsea el JSON
-    StaticJsonDocument<512> doc;
+    // Parsea el JSON. El aviso ronda los 392 bytes (la URL de S3 es larga),
+    // así que 512 quedaba justo y cualquier campo extra lo truncaba.
+    StaticJsonDocument<1024> doc;
     DeserializationError error = deserializeJson(doc, payload);
     
     if (error) {
@@ -115,43 +121,62 @@ void checkOTAUpdate(const char* payload) {
         return;
     }
     
-    // Verifica si el JSON contiene la URL
-    if (doc.containsKey("url")) {
-        const char* url = doc["url"];
-        const char* version = doc["version"] | "desconocida";
-        
-        String currentVersion = getFirmwareVersion();
-        Log.print("Versión actual: ");
-        Log.println(currentVersion);
-        Log.println("Versión anunciada: " + String(version));
-
-        // El aviso se publica retenido, de modo que el broker lo entrega otra
-        // vez en cada reconexión. Sin esta comparación el dispositivo volvería
-        // a descargar e instalar el mismo binario en cada arranque, en bucle.
-        if (strcmp(version, "desconocida") != 0 && currentVersion == String(version)) {
-            Log.println("Ya está instalada: no se hace nada");
-            return;
-        }
-
-        Log.println("URL de actualización: " + String(url));
-
-        // Lanza tarea OTA con URL y versión
-        startOTATask(url, version);
-    } else {
+    if (!doc.containsKey("url")) {
         Log.println("Mensaje OTA inválido: No contiene URL");
+        return;
+    }
+
+    const char* url = doc["url"];
+    const char* version = doc["version"] | "desconocida";
+    Log.println("Versión anunciada: " + String(version));
+
+    // El aviso se publica retenido, de modo que el broker lo entrega otra
+    // vez en cada reconexión. Sin esta comparación el dispositivo volvería
+    // a descargar e instalar el mismo binario en cada arranque, en bucle.
+    if (strcmp(version, "desconocida") != 0 && currentVersion == String(version)) {
+        Log.println("Ya está instalada: no se hace nada");
+        return;
+    }
+
+    Log.println("URL de actualización: " + String(url));
+
+    otaUrlPendiente = String(url);
+    otaVersionPendiente = String(version);
+    otaPendiente = true;
+    Log.println("OTA en cola; se ejecutará desde el bucle principal");
+}
+
+/**
+ * Arranca la OTA que el callback dejó pendiente.
+ *
+ * Se llama desde loop(), no desde el callback. La descarga sigue corriendo en
+ * su propia tarea para que el cliente MQTT siga atendiendo al broker, pero el
+ * guard de arriba impide que haya más de una a la vez.
+ */
+void processPendingOTA() {
+    if (!otaPendiente || otaEnCurso) return;
+
+    otaPendiente = false;
+    otaEnCurso = true;
+
+    Log.println("Ejecutando OTA pendiente: " + otaUrlPendiente);
+    if (!startOTATask(otaUrlPendiente.c_str(), otaVersionPendiente.c_str())) {
+        otaEnCurso = false;
+        Log.println("No se pudo lanzar la tarea OTA");
     }
 }
 
 
 /**
- * Lanza la tarea OTA en otro núcleo
+ * Lanza la tarea OTA en otro núcleo.
+ * Devuelve true si la tarea quedó creada.
  */
-void startOTATask(const char* url, const char* version) {
+bool startOTATask(const char* url, const char* version) {
     // Crear estructura con datos para la tarea
     OTAData* otaData = (OTAData*)malloc(sizeof(OTAData));
     if (otaData == NULL) {
         Log.println("Error: No se pudo asignar memoria para OTA");
-        return;
+        return false;
     }
     
     // Hacer copias en heap para que sobrevivan en la tarea
@@ -167,13 +192,13 @@ void startOTATask(const char* url, const char* version) {
         free(otaData->url);
         free(otaData->version);
         free(otaData);
-        return;
+        return false;
     }
     
     strcpy(otaData->url, url);
     strcpy(otaData->version, version);
 
-    xTaskCreatePinnedToCore(
+    BaseType_t creada = xTaskCreatePinnedToCore(
         performOTAUpdateTask, // función
         "OTA_Task",           // nombre de la tarea
         8192,                 // tamaño del stack
@@ -182,6 +207,16 @@ void startOTATask(const char* url, const char* version) {
         NULL,                 // handle
         1                     // núcleo (Core 1)
     );
+
+    if (creada != pdPASS) {
+        Log.println("Error: no se pudo crear la tarea OTA");
+        free(otaData->url);
+        free(otaData->version);
+        free(otaData);
+        return false;
+    }
+
+    return true;
 }
 
 
@@ -203,6 +238,20 @@ static void liberarDatosOTA(OTAData* datos) {
 }
 
 /**
+ * Cierra una tarea OTA que no llegó a completarse: libera los datos, permite
+ * un intento nuevo y elimina la tarea actual.
+ *
+ * No se llama a Update.abort() ni a Update.end() aquí: cada salida decide si
+ * había una actualización iniciada que abortar. Tras un begin() fallido no hay
+ * nada que finalizar.
+ */
+static void terminarTareaOTA(OTAData* datos) {
+    liberarDatosOTA(datos);
+    otaEnCurso = false;
+    vTaskDelete(NULL);
+}
+
+/**
  * Descarga el firmware nuevo y lo graba en la particion de reserva.
  *
  * Corre en su propia tarea porque la descarga tarda, y el bucle principal
@@ -221,22 +270,21 @@ void performOTAUpdateTask(void* parameter) {
     // hay nada mas grave que el dispositivo pueda aceptar de un desconocido.
     if (strncmp(url, "https://", 8) != 0) {
         Log.println("La dirección del firmware no es HTTPS; se descarta");
-        liberarDatosOTA(otaData);
-        vTaskDelete(NULL);
+        terminarTareaOTA(otaData);
         return;
     }
 
-    // El mismo certificado raíz con el que se habla al broker. Sin esta línea
-    // la biblioteca acepta cualquier certificado, y entonces el HTTPS solo
-    // cifra: no dice nada de con quién se está hablando.
+    // La raíz de Amazon Trust Services, que es la que firma el almacén en S3.
+    // No sirve la del broker: son autoridades distintas. Sin esta línea la
+    // biblioteca acepta cualquier certificado, y entonces el HTTPS solo cifra:
+    // no dice nada de con quién se está hablando.
     WiFiClientSecure cliente;
-    cliente.setCACert(root_ca);
+    cliente.setCACert(s3_root_ca);
 
     HTTPClient http;
     if (!http.begin(cliente, url)) {
         Log.println("No se pudo abrir la conexión con el almacenamiento");
-        liberarDatosOTA(otaData);
-        vTaskDelete(NULL);
+        terminarTareaOTA(otaData);
         return;
     }
     http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
@@ -247,8 +295,7 @@ void performOTAUpdateTask(void* parameter) {
         // la comprobación del certificado falló.
         Log.printf("Error HTTP: %d\n", httpCode);
         http.end();
-        liberarDatosOTA(otaData);
-        vTaskDelete(NULL);
+        terminarTareaOTA(otaData);
         return;
     }
 
@@ -264,11 +311,36 @@ void performOTAUpdateTask(void* parameter) {
         Log.println("El servidor no anuncia el tamaño; se descarga hasta que cierre");
     }
 
+    // Diagnóstico de la ranura que se va a usar. Si no hay ninguna, el
+    // problema está en la tabla de particiones que tiene grabada la placa,
+    // no en el certificado ni en la descarga.
+    const esp_partition_t* particionOTA = esp_ota_get_next_update_partition(NULL);
+    if (particionOTA == NULL) {
+        Log.println("No hay partición OTA: la tabla grabada no tiene ota_0/ota_1");
+    } else {
+        Log.printf("Partición OTA: %s (%u bytes)\n", particionOTA->label,
+                   (unsigned)particionOTA->size);
+        if (tamanoConocido && (size_t)contentLength > particionOTA->size) {
+            Log.printf("El firmware (%d bytes) no cabe en la partición (%u bytes)\n",
+                       contentLength, (unsigned)particionOTA->size);
+        }
+    }
+
     if (!Update.begin(tamanoConocido ? (size_t)contentLength : UPDATE_SIZE_UNKNOWN)) {
-        Log.println("No hay espacio suficiente para la actualización");
+        // El mensaje genérico de antes ("sin espacio") escondía la causa real:
+        // puede ser que no haya ranura OTA o que el binario sea mayor que la
+        // ranura. Se imprime lo que dice Update y se sale sin llamar a end():
+        // no hay ninguna imagen iniciada que finalizar.
+        Log.print("Update.begin falló: ");
+        Log.println(Update.errorString());
+        Log.print("Tamaño solicitado: ");
+        if (tamanoConocido) {
+            Log.printf("%d bytes\n", contentLength);
+        } else {
+            Log.println("desconocido (se usa el tamaño de la partición)");
+        }
         http.end();
-        liberarDatosOTA(otaData);
-        vTaskDelete(NULL);
+        terminarTareaOTA(otaData);
         return;
     }
 
@@ -291,11 +363,11 @@ void performOTAUpdateTask(void* parameter) {
             size_t leidos = stream->readBytes(buff, aLeer);
 
             if (Update.write(buff, leidos) != leidos) {
-                Log.println("Error al escribir en la memoria flash");
+                Log.print("Error al escribir en la memoria flash: ");
+                Log.println(Update.errorString());
                 Update.abort();
                 http.end();
-                liberarDatosOTA(otaData);
-                vTaskDelete(NULL);
+                terminarTareaOTA(otaData);
                 return;
             }
             written += leidos;
@@ -308,8 +380,7 @@ void performOTAUpdateTask(void* parameter) {
                           OTA_ESPERA_MAXIMA_MS / 1000);
             Update.abort();
             http.end();
-            liberarDatosOTA(otaData);
-            vTaskDelete(NULL);
+            terminarTareaOTA(otaData);
             return;
         }
         delay(1);  // respirito para el watchdog
@@ -337,7 +408,6 @@ void performOTAUpdateTask(void* parameter) {
     } else {
         Log.println("Error al finalizar la actualización: " + String(Update.errorString()));
         http.end();
-        liberarDatosOTA(otaData);
-        vTaskDelete(NULL);
+        terminarTareaOTA(otaData);
     }
 }

@@ -64,6 +64,7 @@ extern const int mqtt_port;         ///< Puerto seguro (TLS)
 extern const char* mqtt_user;       ///< Cambia por tu usuario MQTT
 extern const char* mqtt_password;   ///< Cambia por tu contraseña MQTT
 extern const char* root_ca;         ///< Certificado raíz de la autoridad de certificación en formato PEM
+extern const char* s3_root_ca;      ///< Certificado raíz de Amazon (S3) para la descarga OTA
 extern WiFiClientSecure espClient;  ///< Conexión TLS/SSL
 extern PubSubClient client;         ///< Cliente MQTT
 
