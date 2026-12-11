@@ -32,7 +32,7 @@
 
 // Versión del firmware (debe coincidir con main.cpp)
 #ifndef FIRMWARE_VERSION
-#define FIRMWARE_VERSION "v1.1.1"
+#define FIRMWARE_VERSION "v1.4.1"
 #endif
 
 // Version que se esta instalando y ultimo porcentaje que se pinto en la
