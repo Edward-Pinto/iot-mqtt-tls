@@ -42,6 +42,15 @@
 #define OTA_TOPIC MQTT_TOPIC_SUB
 #define OTA_BUFFER_SIZE 4096                 // Tamaño del buffer para descargar firmware
 
+// Stack de la tarea OTA. No bajar de 8 KB: ahi corren el handshake TLS con S3 y
+// HTTPClient, ademas de la copia del bloque de firmware.
+#define OTA_TASK_STACK 8192
+
+// Heap recomendado antes de abrir la segunda sesion TLS (la del broker ya esta
+// abierta). Por debajo de este valor el handshake con S3 puede fallar en la N8,
+// que no tiene PSRAM.
+#define OTA_HEAP_MINIMO 80000UL
+
 // Tiempo maximo sin recibir un solo byte antes de dar la descarga por perdida.
 // Sin un tope, un enlace que se corta a media descarga deja la tarea girando
 // para siempre con la particion a medio escribir.

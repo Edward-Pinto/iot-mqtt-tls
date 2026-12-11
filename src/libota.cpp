@@ -47,6 +47,39 @@ static volatile bool otaEnCurso = false;
 static String otaUrlPendiente = "";
 static String otaVersionPendiente = "";
 
+// Version que ya fallo en este arranque. El aviso va retenido, de modo que el
+// broker lo reentrega en cada reconexion; sin esta marca, una URL caducada
+// (403) o un fallo de red se reintentarian en bucle hasta que la placa se
+// quedara sin intentos. Vive solo en RAM: al reiniciar se olvida y se puede
+// volver a intentar. Se protege porque la escribe la tarea OTA y la lee el
+// callback del bucle principal.
+static char versionFallida[40] = "";
+static portMUX_TYPE muxVersionFallida = portMUX_INITIALIZER_UNLOCKED;
+
+static void marcarVersionFallida(const char* version) {
+    if (version == nullptr || version[0] == '\0') return;
+
+    portENTER_CRITICAL(&muxVersionFallida);
+    strncpy(versionFallida, version, sizeof(versionFallida) - 1);
+    versionFallida[sizeof(versionFallida) - 1] = '\0';
+    portEXIT_CRITICAL(&muxVersionFallida);
+
+    Log.println("Versión marcada como fallida hasta el próximo reinicio: " +
+                String(version));
+}
+
+static bool esVersionFallida(const char* version) {
+    if (version == nullptr || version[0] == '\0') return false;
+
+    char copia[sizeof(versionFallida)];
+    portENTER_CRITICAL(&muxVersionFallida);
+    strncpy(copia, versionFallida, sizeof(copia) - 1);
+    copia[sizeof(copia) - 1] = '\0';
+    portEXIT_CRITICAL(&muxVersionFallida);
+
+    return strcmp(copia, version) == 0;
+}
+
 
 /**
  * Configuración inicial de OTA
@@ -97,7 +130,9 @@ void checkOTAUpdate(const char* payload) {
         return;
     }
 
-    Log.println("Mensaje OTA recibido: " + String(payload));
+    // No se imprime el payload completo: la URL prefirmada lleva la firma de
+    // AWS y el identificador de la clave. Con el tamaño basta para depurar.
+    Log.println("Mensaje OTA recibido (" + String(strlen(payload)) + " bytes)");
 
     // Si ya hay una orden en cola o una descarga en marcha, este aviso es un
     // duplicado (retenido reenviado o QoS 1 repetido): no se encola otra vez.
@@ -138,7 +173,19 @@ void checkOTAUpdate(const char* payload) {
         return;
     }
 
-    Log.println("URL de actualización: " + String(url));
+    // Si esa misma versión ya falló en este arranque (URL caducada, corte de
+    // red, imagen inválida...), no se reintenta en cada reconexión. Un reinicio
+    // limpia la marca y permite volver a probar.
+    if (esVersionFallida(version)) {
+        Log.println("Esa versión ya falló en este arranque; no se reintenta "
+                    "hasta reiniciar");
+        return;
+    }
+
+    // Tampoco se imprime la URL completa por el mismo motivo: la firma caduca,
+    // pero mientras vive sirve para descargar el firmware sin credenciales.
+    Log.println("URL de actualización recibida (" + String(strlen(url)) +
+                " caracteres)");
 
     otaUrlPendiente = String(url);
     otaVersionPendiente = String(version);
@@ -159,8 +206,11 @@ void processPendingOTA() {
     otaPendiente = false;
     otaEnCurso = true;
 
-    Log.println("Ejecutando OTA pendiente: " + otaUrlPendiente);
+    Log.println("Ejecutando OTA pendiente: versión " + otaVersionPendiente);
     if (!startOTATask(otaUrlPendiente.c_str(), otaVersionPendiente.c_str())) {
+        // Sin tarea no hay descarga. Se marca igual para que el retenido no
+        // vuelva a encolar el mismo intento en la próxima reconexión.
+        marcarVersionFallida(otaVersionPendiente.c_str());
         otaEnCurso = false;
         Log.println("No se pudo lanzar la tarea OTA");
     }
@@ -169,6 +219,11 @@ void processPendingOTA() {
 
 /**
  * Lanza la tarea OTA en otro núcleo.
+ *
+ * La tarea no toca el cliente MQTT: PubSubClient no es seguro entre tareas y
+ * compartirlo con loop() corrompe la conexión. El progreso sale por el puerto
+ * serie y por la pantalla; loop() sigue siendo el único que habla con el broker.
+ *
  * Devuelve true si la tarea quedó creada.
  */
 bool startOTATask(const char* url, const char* version) {
@@ -201,7 +256,7 @@ bool startOTATask(const char* url, const char* version) {
     BaseType_t creada = xTaskCreatePinnedToCore(
         performOTAUpdateTask, // función
         "OTA_Task",           // nombre de la tarea
-        8192,                 // tamaño del stack
+        OTA_TASK_STACK,       // stack: mínimo 8 KB para TLS + HTTPClient
         otaData,              // parámetro (puntero a estructura OTAData)
         1,                    // prioridad
         NULL,                 // handle
@@ -255,49 +310,76 @@ static void terminarTareaOTA(OTAData* datos) {
  * Descarga el firmware nuevo y lo graba en la particion de reserva.
  *
  * Corre en su propia tarea porque la descarga tarda, y el bucle principal
- * tiene que seguir atendiendo al broker mientras tanto.
+ * tiene que seguir atendiendo al broker mientras tanto. Esta tarea no toca
+ * PubSubClient: solo escribe en el puerto serie y en la pantalla. El cliente
+ * MQTT lo usa exclusivamente loop().
  */
 void performOTAUpdateTask(void* parameter) {
     OTAData* otaData = (OTAData*)parameter;
     const char* url = otaData->url;
     const char* version = otaData->version;
 
-    Log.println("Iniciando actualización OTA desde: " + String(url));
-    Log.println("Nueva versión: " + String(version));
+    Log.println("Iniciando actualización OTA de la versión " + String(version));
 
     // Se exige HTTPS. Una actualizacion por HTTP la puede cambiar cualquiera
     // que este en el camino, y lo que se graba aqui es el programa entero: no
     // hay nada mas grave que el dispositivo pueda aceptar de un desconocido.
     if (strncmp(url, "https://", 8) != 0) {
         Log.println("La dirección del firmware no es HTTPS; se descarta");
+        marcarVersionFallida(version);
         terminarTareaOTA(otaData);
         return;
     }
 
-    // La raíz de Amazon Trust Services, que es la que firma el almacén en S3.
-    // No sirve la del broker: son autoridades distintas. Sin esta línea la
-    // biblioteca acepta cualquier certificado, y entonces el HTTPS solo cifra:
-    // no dice nada de con quién se está hablando.
-    WiFiClientSecure cliente;
-    cliente.setCACert(s3_root_ca);
+    // Cliente TLS propio para S3. No se reutiliza espClient (el del broker):
+    // PubSubClient no es seguro entre tareas y, ademas, cada servicio tiene su
+    // propia autoridad de confianza. La raíz de Amazon Trust Services es la que
+    // firma el almacén en S3; no sirve la del broker.
+    WiFiClientSecure clienteS3;
+    clienteS3.setCACert(s3_root_ca);
 
     HTTPClient http;
-    if (!http.begin(cliente, url)) {
+    if (!http.begin(clienteS3, url)) {
         Log.println("No se pudo abrir la conexión con el almacenamiento");
+        marcarVersionFallida(version);
         terminarTareaOTA(otaData);
         return;
     }
     http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
 
+    // Con la sesión TLS del broker ya abierta, el handshake con S3 añade otra.
+    // En la N8 no hay PSRAM: por debajo de unos 80 KB libres el handshake puede
+    // fallar y el fallo aparece como un -1 sin explicación.
+    uint32_t heapAntes = ESP.getFreeHeap();
+    Log.printf("Heap libre antes de la descarga OTA: %u bytes\n",
+               (unsigned)heapAntes);
+    if (heapAntes < OTA_HEAP_MINIMO) {
+        Log.println("Aviso: heap bajo; el handshake TLS con S3 puede fallar");
+    }
+
     int httpCode = http.GET();
-    if (httpCode != HTTP_CODE_OK) {
-        // Un 403 aquí suele significar que el objeto no es legible; un -1, que
-        // la comprobación del certificado falló.
-        Log.printf("Error HTTP: %d\n", httpCode);
+    if (httpCode == HTTP_CODE_FORBIDDEN || httpCode == HTTP_CODE_BAD_REQUEST) {
+        // La URL prefirmada de S3 caduca. Un 403 (o un 400) aquí no es un fallo
+        // de red: reintentarlo con el mismo enlace retenido no va a funcionar.
+        Log.printf("La URL del firmware caducó o fue rechazada (HTTP %d)\n",
+                   httpCode);
+        marcarVersionFallida(version);
         http.end();
         terminarTareaOTA(otaData);
         return;
     }
+    if (httpCode != HTTP_CODE_OK) {
+        // Cualquier otro fallo se marca igual: el aviso está retenido y el
+        // broker lo reentrega en cada reconexión.
+        Log.printf("Error HTTP: %d\n", httpCode);
+        marcarVersionFallida(version);
+        http.end();
+        terminarTareaOTA(otaData);
+        return;
+    }
+
+    Log.printf("Heap libre con la sesión S3 abierta: %u bytes\n",
+               (unsigned)ESP.getFreeHeap());
 
     // getSize devuelve -1 cuando la respuesta viene troceada y el servidor no
     // anuncia el tamaño. Antes ese -1 se usaba como tope de un bucle con
@@ -339,6 +421,7 @@ void performOTAUpdateTask(void* parameter) {
         } else {
             Log.println("desconocido (se usa el tamaño de la partición)");
         }
+        marcarVersionFallida(version);
         http.end();
         terminarTareaOTA(otaData);
         return;
@@ -365,6 +448,7 @@ void performOTAUpdateTask(void* parameter) {
             if (Update.write(buff, leidos) != leidos) {
                 Log.print("Error al escribir en la memoria flash: ");
                 Log.println(Update.errorString());
+                marcarVersionFallida(version);
                 Update.abort();
                 http.end();
                 terminarTareaOTA(otaData);
@@ -378,6 +462,7 @@ void performOTAUpdateTask(void* parameter) {
             // escribir y sin que nadie se enterara.
             Log.printf("La descarga se quedó sin datos tras %lu s; se aborta\n",
                           OTA_ESPERA_MAXIMA_MS / 1000);
+            marcarVersionFallida(version);
             Update.abort();
             http.end();
             terminarTareaOTA(otaData);
@@ -407,6 +492,7 @@ void performOTAUpdateTask(void* parameter) {
         ESP.restart();
     } else {
         Log.println("Error al finalizar la actualización: " + String(Update.errorString()));
+        marcarVersionFallida(version);
         http.end();
         terminarTareaOTA(otaData);
     }
